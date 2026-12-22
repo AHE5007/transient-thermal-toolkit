@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tat"
+version = "0.3.0"
+authors = [
+    {name = "Amir H. Ekrami", email = "github.a.h.ekrami@gmail.com"},
+    ]
+maintainers = [
+    {name = "Amir H. Ekrami", email = "github.a.h.ekrami@gmail.com"},
+]    
+description = "Transient Thermal Analysis Toolkit"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.15.2",
+]
+
+[project.optional-dependencies]
+visualization = [
+    "matplotlib>=3.10.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.17.8",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"examples/*.py" = ["E402"]
+"tests/verification/verification_report.py" = ["E402"]

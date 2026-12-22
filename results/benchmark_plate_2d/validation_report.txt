@@ -1,0 +1,15 @@
+2D transient square-plate benchmark
+==================================
+Geometry: 0.1 m x 0.1 m
+Mesh: 40 x 40 cells
+Material: k=15 W/(m K), rho=7800 kg/m^3, cp=500 J/(kg K)
+Thermal diffusivity: 3.84615385e-06 m^2/s
+Initial temperature: 300 K
+Boundary temperature: 400 K (Dirichlet on all four sides)
+Time step: 5 s; final time: 900 s; steps: 180
+Reference: double Fourier series (41 odd modes per direction; max mode 81)
+
+Final-time MAE: 9.86802904e-03 K
+Final-time RMSE: 1.21679361e-02 K
+Final-time max absolute error: 2.42983625e-02 K
+Final-time min/max numerical temperature: 399.80123931 / 399.99969317 K
