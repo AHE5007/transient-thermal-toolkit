@@ -1,0 +1,224 @@
+"""Iterative sparse linear-system solvers backed by :mod:`scipy.sparse.linalg`.
+
+The module deliberately delegates Krylov iterations to SciPy. It adds a
+consistent result object, input validation, iteration accounting, residual
+reporting, and lightweight preconditioner factories for the thermal toolkit.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.sparse import issparse
+from scipy.sparse.linalg import (
+    LinearOperator,
+    bicgstab,
+    cg,
+    gmres,
+    minres,
+    spilu,
+)
+
+
+@dataclass
+class IterativeSolveResult:
+    """Result and convergence diagnostics from an iterative linear solve."""
+
+    solution: np.ndarray
+    method: str
+    converged: bool
+    info: int
+    iterations: int
+    residual_norm: float
+    relative_residual: float
+    residual_history: np.ndarray
+
+
+def _validate_system(matrix, rhs):
+    if not (issparse(matrix) or isinstance(matrix, LinearOperator)):
+        raise TypeError("matrix must be a SciPy sparse matrix or LinearOperator.")
+
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("matrix must be square.")
+    if matrix.shape[0] == 0:
+        raise ValueError("matrix must not be empty.")
+
+    rhs = np.asarray(rhs, dtype=float)
+    if rhs.ndim != 1 or rhs.size != matrix.shape[0]:
+        raise ValueError("rhs must be a 1D vector matching the matrix size.")
+    if not np.all(np.isfinite(rhs)):
+        raise ValueError("rhs must contain only finite values.")
+
+    if issparse(matrix) and not np.all(np.isfinite(matrix.data)):
+        raise ValueError("matrix must contain only finite values.")
+    return rhs
+
+
+def make_jacobi_preconditioner(matrix):
+    """Return the inverse-diagonal (Jacobi) preconditioner as a LinearOperator."""
+    if not issparse(matrix):
+        raise TypeError("Jacobi preconditioning requires a SciPy sparse matrix.")
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("matrix must be square.")
+
+    diagonal = np.asarray(matrix.diagonal(), dtype=float)
+    if not np.all(np.isfinite(diagonal)) or np.any(diagonal == 0.0):
+        raise ValueError("matrix diagonal must be finite and nonzero.")
+
+    inverse_diagonal = 1.0 / diagonal
+    return LinearOperator(
+        matrix.shape,
+        matvec=lambda x: inverse_diagonal * x,
+        rmatvec=lambda x: inverse_diagonal * x,
+        dtype=np.result_type(matrix.dtype, float),
+    )
+
+
+def make_ilu_preconditioner(matrix, *, drop_tol=1e-4, fill_factor=10.0):
+    """Build an ILU preconditioner using SciPy's ``spilu`` factorization.
+
+    ILU is generally useful with GMRES/BiCGSTAB. It is not guaranteed to be
+    symmetric positive definite, so it should not be used with CG or MINRES
+    unless its mathematical requirements are independently satisfied.
+    """
+    if not issparse(matrix):
+        raise TypeError("ILU preconditioning requires a SciPy sparse matrix.")
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("matrix must be square.")
+    if not np.isfinite(drop_tol) or drop_tol < 0.0:
+        raise ValueError("drop_tol must be finite and non-negative.")
+    if not np.isfinite(fill_factor) or fill_factor <= 0.0:
+        raise ValueError("fill_factor must be finite and positive.")
+
+    factor = spilu(matrix.tocsc(), drop_tol=float(drop_tol),
+                   fill_factor=float(fill_factor))
+    return LinearOperator(
+        matrix.shape, matvec=factor.solve, rmatvec=factor.solve,
+        dtype=np.result_type(matrix.dtype, float),
+    )
+
+
+def solve_iterative(
+    matrix,
+    rhs,
+    *,
+    method="cg",
+    x0=None,
+    rtol=1e-8,
+    atol=0.0,
+    maxiter=None,
+    M=None,
+    restart=None,
+):
+    """Solve ``matrix @ x = rhs`` using a SciPy Krylov solver.
+
+    Parameters
+    ----------
+    matrix : scipy.sparse matrix or scipy.sparse.linalg.LinearOperator
+        The system matrix/operator.
+    rhs : array_like
+        Right-hand-side vector.
+    method : {"cg", "gmres", "bicgstab", "minres"}
+        SciPy iterative method. CG requires a Hermitian positive-definite
+        matrix; MINRES requires a Hermitian matrix.
+    x0 : array_like, optional
+        Initial guess.
+    rtol, atol : float
+        SciPy convergence tolerances. MINRES in SciPy accepts only ``rtol``,
+        so ``atol`` is ignored when method is "minres".
+    maxiter : int, optional
+        Maximum iteration count (SciPy's method-specific definition). A
+        GMRES restart counts as one outer cycle, so the recorded iteration
+        count for GMRES is the number of inner Arnoldi steps.
+    M : LinearOperator, optional
+        Preconditioner approximating the inverse of the matrix.
+    restart : int, optional
+        GMRES restart parameter; ignored by the other methods.
+
+    Returns
+    -------
+    IterativeSolveResult
+        Includes SciPy's ``info`` code and the true final residual norm.
+        For GMRES, residual_history contains SciPy's preconditioned residual
+        estimates (one entry per inner iteration). For the other methods it
+        contains true residual norms evaluated at callback iterates.
+    """
+    rhs = _validate_system(matrix, rhs)
+    method = str(method).lower()
+    methods = {"cg", "gmres", "bicgstab", "minres"}
+    if method not in methods:
+        raise ValueError(f"method must be one of {sorted(methods)}.")
+
+    if not np.isfinite(rtol) or rtol < 0.0:
+        raise ValueError("rtol must be finite and non-negative.")
+    if not np.isfinite(atol) or atol < 0.0:
+        raise ValueError("atol must be finite and non-negative.")
+    if maxiter is not None and (
+        isinstance(maxiter, bool) or not isinstance(maxiter, (int, np.integer))
+        or maxiter <= 0
+    ):
+        raise ValueError("maxiter must be a positive integer or None.")
+    if x0 is not None:
+        x0 = np.asarray(x0, dtype=float)
+        if x0.shape != rhs.shape or not np.all(np.isfinite(x0)):
+            raise ValueError("x0 must be finite and have the same shape as rhs.")
+
+    history = []
+
+    if method == "gmres":
+        if restart is not None and (
+            isinstance(restart, bool) or not isinstance(restart, (int, np.integer))
+            or restart <= 0
+        ):
+            raise ValueError("restart must be a positive integer or None.")
+        def callback(value):
+            history.append(float(value))
+        solution, info = gmres(
+            matrix, rhs, x0=x0, rtol=rtol, atol=atol, maxiter=maxiter,
+            M=M, restart=restart, callback=callback, callback_type="pr_norm",
+        )
+    else:
+        def callback(iterate):
+            residual = rhs - matrix @ iterate
+            history.append(float(np.linalg.norm(residual)))
+
+        solver = {"cg": cg, "bicgstab": bicgstab, "minres": minres}[method]
+        kwargs = dict(x0=x0, maxiter=maxiter, M=M, callback=callback, rtol=rtol)
+        if method != "minres":
+            # SciPy's MINRES has no absolute tolerance argument.
+            kwargs["atol"] = atol
+        solution, info = solver(matrix, rhs, **kwargs)
+
+    solution = np.asarray(solution, dtype=float)
+    if not np.all(np.isfinite(solution)):
+        raise RuntimeError("The iterative solver produced a non-finite solution.")
+
+    residual = rhs - matrix @ solution
+    residual_norm = float(np.linalg.norm(residual))
+    rhs_norm = float(np.linalg.norm(rhs))
+    relative_residual = residual_norm / rhs_norm if rhs_norm > 0.0 else residual_norm
+
+    # When a run stops early, SciPy reports the iteration count in ``info``.
+    # For a converged run the callback count is all we have: CG, BiCGSTAB
+    # and MINRES call it once per iteration, GMRES once per inner step.
+    iterations = len(history) if history else max(int(info), 0)
+
+    return IterativeSolveResult(
+        solution=solution,
+        method=method,
+        converged=(info == 0),
+        info=int(info),
+        iterations=iterations,
+        residual_norm=residual_norm,
+        relative_residual=relative_residual,
+        residual_history=np.asarray(history, dtype=float),
+    )
+
+
+__all__ = [
+    "IterativeSolveResult",
+    "make_ilu_preconditioner",
+    "make_jacobi_preconditioner",
+    "solve_iterative",
+]
