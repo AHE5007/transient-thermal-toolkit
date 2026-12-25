@@ -67,10 +67,15 @@ First order for backward Euler, second order for Crank-Nicolson.
     (`dT = q A t / (rho cp V)`), and a time-dependent volumetric source
     matches the backward-Euler right-endpoint sum.
   - `solve_steady` matches the linear slab profile to 1e-10 K.
-  - `AxisymmetricMesh` volume matches the analytic annulus and the steady
-    radial profile matches `T(r) = T_1 + (T_0 - T_1) ln(r/r_0)/ln(r_1/r_0)`
-    to 0.1 K at 40 radial cells (second-order convergence measured:
-    errors 1.00, 0.279, 0.0736, 0.0189, 0.00479 for nr = 10..160).
+  - `AxisymmetricMesh` volume matches the analytic annulus; the radial
+    face areas carry the axial cell width (`r_f dz` per radian).  The
+    steady radial profile matches
+    `T(r) = T_1 + (T_0 - T_1) ln(r/r_0)/ln(r_1/r_0)` to machine precision
+    (the radial conductances are coordinate-integrated), and a coupled
+    r-z problem with the harmonic solution `T = r^2 - 2 z^2` converges
+    at second order (> 1.9).  (Before the radial-area fix of 0.3.1 the
+    radial profile was reproduced only to 0.1 K and coupled r-z problems
+    did not converge.)
 - `tests/fvm/test_solver.py`:
   - Direct-driver diagnostic arrays are deterministic (regression for the
     uninitialised `iterations` / `converged` defect).
@@ -86,8 +91,13 @@ First order for backward Euler, second order for Crank-Nicolson.
   - The transient ``k(T)`` path converges within each step and to the
     steady solution.
   - The linearised radiation conductance matches
-    ``h_rad = eps sigma (T_inf^2 + T_s^2)(T_inf + T_s)``, and the steady
-    radiation/conduction balance closes to 1e-3.
+    ``h_rad = eps sigma (T_inf^2 + T_face^2)(T_inf + T_face)`` evaluated at
+    the true face temperature (obtained from the local surface balance
+    between conduction and radiation), and the steady radiation/conduction
+    balance closes to 1e-8.  A 1-D problem whose exact solution is linear
+    is reproduced to machine precision on any mesh.  (Before the
+    face-balance fix the linearisation used the cell-centre temperature
+    and the balance closed only to 1e-3, with first-order convergence.)
 - `tests/test_adaptive_stepping.py`:
   - Against the lumped-capacitance exact exponential the global error
     tracks ``rtol`` (2.8e-1 at 1e-2, 3.7e-2 at 1e-3, 3.8e-3 at 1e-4,
@@ -100,6 +110,11 @@ First order for backward Euler, second order for Crank-Nicolson.
   - A geometrically graded 1-D mesh converges to the Fourier-series slab
     solution at second order (> 1.9) and the steady operator has a constant
     null vector.
+  - The two-point conductance splits the cell-centre-to-cell-centre
+    distance at the actual face position: an interface problem with
+    discontinuous `k` is reproduced to machine precision on a graded mesh,
+    and `k(T)` recovers the exact steady flux (rtol 1e-8).  (Before this
+    fix a graded mesh with `k_p != k_n` converged only at first order.)
 - `tests/test_contact_resistance.py`:
   - A single mid-plane contact resistance gives the interface jump
     ``q'' (dx/k + R_c)`` (rtol 1e-6) with the far-field gradient
@@ -121,13 +136,16 @@ T(x, 0) = 0. Reference: **T = 36.6 degC at x = 0.08 m, t = 32 s**.
 
 | nx | T at x = 0.08 m [degC] | error [K] | relative |
 |---|---|---|---|
-| 20 | 36.423 | -0.177 | 0.48 % |
-| 40 | 36.558 | -0.042 | 0.11 % |
-| 80 | 36.593 | -0.007 | 0.02 % |
-| 160 | 36.602 | +0.002 | 0.01 % |
+| 20 | 36.421 | -0.179 | 0.49 % |
+| 40 | 36.556 | -0.044 | 0.12 % |
+| 80 | 36.591 | -0.009 | 0.02 % |
+| 160 | 36.600 | +0.000 | 0.00 % |
 
 Crank-Nicolson, dt = 0.01 s. The published acceptance limit is 2 %; the
-40-cell result is 0.11 %.
+40-cell result is 0.12 %.  (These values were recomputed after the
+theta-weighting fix in `advance()`; before it, the same run gave
+36.423 / 36.558 / 36.593 / 36.602 with first-order-in-time treatment of
+the boundary data — see section 8.)
 
 ### 6.2 NAFEMS T4 — 2D steady conduction with convection
 
@@ -152,3 +170,42 @@ answer. See `tests/verification/test_external_benchmarks.py`.
 - No view-factor/enclosure radiation.
 - No benchmark with a contact resistance or graded mesh against a
   published reference (those are checked against internal exact solutions).
+
+## 8. 0.3.1 corrections to the discretisation
+
+Four defects found in a source review (see `REVIEW.md`) changed computed
+results and are covered by regression tests added with the fixes:
+
+- **Axisymmetric radial geometry.** The radial face areas of
+  `AxisymmetricMesh` were missing the axial cell width (`r_f` instead of
+  `r_f dz` per radian), so radial conductances, boundary fluxes and heat
+  balances were wrong by `1/dz`; coupled r-z problems did not converge.
+  The radial direction now also uses the coordinate-integrated
+  (logarithmic) resistance, internally and at boundaries: the steady
+  radial profile is now exact to machine precision, and the coupled
+  harmonic problem `T = r^2 - 2 z^2` converges at second order (> 1.9).
+- **Graded-mesh two-point conductance.** The face resistance split the
+  centre-to-centre distance halfway instead of at the face position, so
+  graded meshes with `k_p != k_n` (including every `k(T)` problem on a
+  graded mesh) converged only at first order instead of being exact.  The
+  split now uses the actual face-to-centre distances; uniform meshes are
+  unaffected.
+- **Theta scheme in `advance()`.** Boundary data and the source entered at
+  the end of each interval with total weight 1, so `theta = 0.5` was only
+  first order for time-dependent data.  The scheme now weights the
+  operator and source between both ends of the interval; measured
+  temporal order with ramped Dirichlet data is 2.00 (linear and Picard
+  paths).  Constant-data results are unchanged.
+- **Radiation surface balance.** `h_rad` was evaluated at the adjacent
+  cell-centre temperature rather than the face temperature, so the fixed
+  point did not satisfy the stated balance and converged at first order
+  near a radiating surface.  The local conduction-radiation balance is
+  now solved for the face temperature first; the linear-profile test case
+  is exact to machine precision.
+
+Alongside these, `advance()` gained the explicit-stability guard for
+`theta < 0.5`, exact operator comparison before reusing an LU factor (the
+old sum/nnz signature could silently reuse a stale factor), and a factor
+cache that survives the floating-point noise in `np.linspace` step sizes
+(281 -> 1 factorisations for 500 steps of a constant operator, 1.76 s ->
+0.56 s on a 40x40 mesh).

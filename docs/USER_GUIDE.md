@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.0 · Python ≥ 3.10 · MIT licence
+Version 0.3.1 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -37,6 +37,39 @@ Reading order:
 | copy a complete worked recipe | §18 |
 | decode an error message | §19 |
 | know what the package is *not* | §20 |
+
+### 0.1 What changed in 0.3.1
+
+A source-code review corrected four discretisation defects that changed
+computed results; existing runs near the affected cases will move by the
+amounts documented in `VERIFICATION.md §8`. In short:
+
+- the radial face areas of `AxisymmetricMesh` were missing the axial cell
+  width (`r_f` instead of `r_f dz` per radian), so axisymmetric problems
+  with genuine r–z coupling were wrong and did not converge; the radial
+  direction now also uses the coordinate-integrated (logarithmic)
+  resistance, so the steady radial profile is exact;
+- the two-point conductance split the cell-centre distance halfway instead
+  of at the face position, which was wrong on graded meshes whenever the
+  conductivity differs between neighbouring cells (including every `k(T)`
+  problem on a graded mesh); it now uses the actual face-to-centre
+  distances and is exact there;
+- the theta scheme in `advance()` was only first order for time-dependent
+  boundary data with `theta=0.5`; it now weights the operator and source
+  between both ends of each interval and is second order in the linear and
+  the Picard path (constant-data results are unchanged);
+- the radiation linearisation used the adjacent cell-centre temperature
+  instead of the true face temperature; `h_rad` is now evaluated at the
+  face temperature obtained from the local conduction–radiation balance,
+  so the converged solution satisfies the exact discrete boundary balance.
+
+`advance()` additionally gained the explicit-stability guard for
+`theta < 0.5`, exact operator comparison before reusing an LU factor, and a
+factor cache that survives the floating-point noise in `np.linspace` step
+sizes; it accepts `picard_tolerance` and `picard_max_iterations` like the
+other drivers. `solve()` now rejects a callable `volumetric_heat_generation`
+with a clear error (use `advance()` for time-dependent sources) and honours
+`t0` on the nonlinear path.
 
 ---
 
@@ -106,7 +139,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.0
+print(tat.__version__)                     # 0.3.1
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -123,7 +156,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.0` followed by a temperature range that has relaxed
+Expected output: `0.3.1` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 
