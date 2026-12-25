@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from numbers import Real
 
 import numpy as np
-from scipy.sparse import diags
+from scipy.sparse import coo_matrix, diags
 from scipy.sparse.linalg import splu
 
 from tat.boundary_conditions import (
@@ -22,24 +22,33 @@ from tat.boundary_conditions import (
     Insulated,
     PrescribedTemperature,
     Radiation,
+    _as_field,
     assemble_boundary_inputs,
+    radiation_face_temperature,
 )
 from tat.fvm.assembly import (
     assemble_steady_conduction_system,
     cell_thermal_capacitance,
-    cell_transient_coefficient,
 )
 from tat.fvm.control_volume import ControlVolume
 from tat.fvm.face_flux import (
+    boundary_face_conductance,
+    boundary_face_resistance_coefficient,
     internal_face_conductance,
+    internal_face_resistance_coefficients,
     periodic_face_conductance,
+    periodic_face_resistance_coefficients,
 )
 from tat.fvm.solver import (
     TransientTimeSeriesResult,
     _resolve_snapshot_steps,
     solve_transient_conduction_steps,
 )
-from tat.properties import evaluate_property
+from tat.properties import (
+    evaluate_property,
+    evaluate_property_derivative,
+    evaluate_property_enthalpy_difference,
+)
 from tat.solvers import solve_iterative, solve_sparse_direct
 from tat.solvers.linear import default_permc_spec
 
@@ -195,6 +204,237 @@ def _boundary_face_temperatures(cv, field):
     }
 
 
+#: Nonlinear iteration strategies accepted by the drivers.  ``"auto"``
+#: picks Newton when an analytic Jacobian is available (and the requested
+#: linear solver suits a non-symmetric Jacobian), else Picard; a Newton
+#: step that fails under ``"auto"`` falls back to Picard for that step.
+_NONLINEAR_SOLVERS = ("auto", "newton", "picard")
+
+
+def _validate_nonlinear_solver(nonlinear_solver):
+    if nonlinear_solver not in _NONLINEAR_SOLVERS:
+        raise ValueError(
+            "nonlinear_solver must be 'auto', 'newton' or 'picard'."
+        )
+
+
+class _NonlinearStepFailure(RuntimeError):
+    """A Newton step could not make progress (line search exhausted)."""
+
+    def __init__(self, message, iterations=0):
+        super().__init__(message)
+        self.iterations = iterations
+
+
+def _newton_step(
+    residual,
+    jacobian,
+    guess,
+    tolerance,
+    max_iterations,
+    *,
+    solve_linear,
+    guard_positive=False,
+):
+    """Solve ``F(T) = 0`` by damped Newton iteration.
+
+    ``residual`` and ``jacobian`` take and return flat vectors/matrices;
+    ``solve_linear(matrix, rhs)`` returns the flat correction.  A trial
+    step is accepted when the residual norm does not grow by more than a
+    factor of ten (a watchdog rather than a strict Armijo rule, which
+    stalls on the mildly non-monotone path of these problems), halving the
+    step otherwise; property evaluations that raise count as rejection.
+    With ``guard_positive`` the step is additionally capped so no
+    temperature crosses zero (the radiation balance needs the sign of its
+    ``T**4`` term to stay physical during iteration).
+
+    Returns ``(temperature, iterations, delta, converged)`` with the same
+    convergence criterion as the Picard drivers: the largest accepted
+    correction at most ``tolerance``.  Raises :class:`_NonlinearStepFailure`
+    when the line search cannot accept any step.
+    """
+    temperature = np.asarray(guess, dtype=float).ravel().copy()
+    delta = np.inf
+    converged = False
+    iterations = 0
+
+    if temperature.size == 0:
+        return temperature, 0, 0.0, True
+
+    for iteration in range(1, int(max_iterations) + 1):
+        iterations = iteration
+        residual_value = residual(temperature)
+        correction = solve_linear(jacobian(temperature), -residual_value)
+
+        if not np.all(np.isfinite(correction)):
+            raise _NonlinearStepFailure(
+                "The Newton iteration produced a non-finite correction.",
+                iterations=iteration - 1,
+            )
+
+        residual_norm = float(np.linalg.norm(residual_value))
+        step = 1.0
+        if guard_positive:
+            falling = correction < 0.0
+            if np.any(falling) and np.all(temperature[falling] > 0.0):
+                step = min(
+                    step,
+                    0.9 * float(np.min(-temperature[falling] / correction[falling])),
+                )
+
+        accepted = False
+        for _ in range(40):
+            trial = temperature + step * correction
+            try:
+                trial_norm = float(np.linalg.norm(residual(trial)))
+            except Exception:
+                trial_norm = np.inf
+            if np.isfinite(trial_norm) and trial_norm <= 10.0 * residual_norm:
+                accepted = True
+                break
+            step *= 0.5
+
+        if not accepted:
+            raise _NonlinearStepFailure(
+                "The Newton line search could not reduce the residual.",
+                iterations=iteration - 1,
+            )
+
+        temperature = trial
+        delta = float(np.max(np.abs(step * correction)))
+        if delta <= tolerance:
+            converged = True
+            break
+
+    return temperature, iterations, delta, converged
+
+
+def _drive_nonlinear_step(
+    *,
+    picard_sweep,
+    residual,
+    jacobian,
+    solve_linear,
+    guess,
+    tolerance,
+    max_iterations,
+    method,
+    nonlinear_solver,
+    guard_positive,
+    failure_context,
+):
+    """Drive one nonlinear iteration to convergence.
+
+    ``picard_sweep(flat)`` performs one fixed-point sweep and returns
+    ``(solution, info)``; ``residual``/``jacobian``/``solve_linear`` feed
+    the Newton iteration.  With ``method="picard"`` the sweeps run to
+    ``tolerance``.  With ``method="newton"`` Picard sweeps first prime the
+    guess — undamped Newton from a far guess can cycle on strongly
+    nonlinear steps, while Picard is contractive — until the change falls
+    to 2% of its first value; Newton then finishes quadratically.  A failed
+    Newton phase continues with Picard sweeps under ``"auto"`` and raises
+    under an explicit ``"newton"``.
+
+    Returns ``(solution, iterations, delta, converged, used_newton, info)``
+    where ``info`` is the last Picard sweep's diagnostics dict (empty when
+    Newton converged).
+    """
+    guess = np.asarray(guess, dtype=float).ravel().copy()
+    delta = np.inf
+    iterations = 0
+    info = {}
+
+    def sweep_once():
+        nonlocal guess, delta, iterations, info
+        solution, info = picard_sweep(guess)
+        iterations += 1
+        delta = (
+            float(np.max(np.abs(solution - guess))) if guess.size else 0.0
+        )
+        guess = solution
+        return delta <= tolerance
+
+    if method == "picard":
+        while iterations < max_iterations and not sweep_once():
+            pass
+        return guess, iterations, delta, delta <= tolerance, False, info
+
+    # Picard priming phase.
+    first_delta = None
+    converged = False
+    while iterations < max_iterations:
+        converged = sweep_once()
+        if first_delta is None:
+            first_delta = delta
+        if converged:
+            return guess, iterations, delta, True, False, info
+        if delta <= max(tolerance, 0.02 * first_delta):
+            break
+    else:
+        if nonlinear_solver == "newton":
+            raise RuntimeError(
+                "The Newton iteration did not converge "
+                f"{failure_context} within "
+                f"picard_max_iterations={max_iterations} (last change "
+                f"{delta:.3e} K). Relax picard_tolerance, raise "
+                "picard_max_iterations, or use nonlinear_solver='picard'."
+            )
+        return guess, iterations, delta, False, False, info
+
+    if iterations >= max_iterations:
+        if nonlinear_solver == "newton":
+            raise RuntimeError(
+                "The Newton iteration did not converge "
+                f"{failure_context} within "
+                f"picard_max_iterations={max_iterations} (last change "
+                f"{delta:.3e} K). Relax picard_tolerance, raise "
+                "picard_max_iterations, or use nonlinear_solver='picard'."
+            )
+        return guess, iterations, delta, False, False, info
+
+    # Newton phase with the remaining iteration budget.
+    try:
+        solution, newton_iterations, newton_delta, newton_converged = (
+            _newton_step(
+                residual,
+                jacobian,
+                guess,
+                tolerance,
+                max_iterations - iterations,
+                solve_linear=solve_linear,
+                guard_positive=guard_positive,
+            )
+        )
+    except _NonlinearStepFailure as exc:
+        iterations += exc.iterations
+        if nonlinear_solver == "newton":
+            raise RuntimeError(
+                f"The Newton iteration failed {failure_context}: {exc} "
+                "Relax picard_tolerance, raise picard_max_iterations, or "
+                "use nonlinear_solver='picard'."
+            ) from exc
+    else:
+        iterations += newton_iterations
+        delta = newton_delta
+        if newton_converged:
+            return solution, iterations, delta, True, True, {}
+        if nonlinear_solver == "newton":
+            raise RuntimeError(
+                "The Newton iteration did not converge "
+                f"{failure_context} within "
+                f"picard_max_iterations={max_iterations} (last change "
+                f"{delta:.3e} K). Relax picard_tolerance, raise "
+                "picard_max_iterations, or use nonlinear_solver='picard'."
+            )
+        if np.all(np.isfinite(solution)):
+            guess = solution
+
+    # ``"auto"`` fallback: continue Picard sweeps from the current guess.
+    while iterations < max_iterations and not sweep_once():
+        pass
+    return guess, iterations, delta, delta <= tolerance, False, info
+
+
 def _validate_picard_options(picard_tolerance, picard_max_iterations):
     if not np.isfinite(picard_tolerance) or picard_tolerance <= 0.0:
         raise ValueError("picard_tolerance must be finite and positive.")
@@ -324,13 +564,86 @@ class ConductionProblem:
 
         return value
 
-    def _check_constant_storage(self):
-        for name in ("density", "specific_heat"):
-            if hasattr(getattr(self, name), "evaluate"):
-                raise TypeError(
-                    f"A temperature-dependent {name} needs a nonlinear "
-                    f"solve, which this toolkit does not implement."
-                )
+    def _check_constant_density(self):
+        """Reject a temperature-dependent density in transient drivers.
+
+        The enthalpy storage form ``rho * (H(T_new) - H(T_old))`` needs a
+        constant density: with ``rho(T)`` the product ``rho(T) H(T)`` would
+        depend on the arbitrary enthalpy reference.  A temperature-dependent
+        specific heat is supported through the enthalpy form.
+        """
+        if hasattr(self.density, "evaluate"):
+            raise TypeError(
+                "A temperature-dependent density is not supported by the "
+                "transient drivers: the enthalpy storage form needs a "
+                "constant density (a temperature-dependent specific heat "
+                "is supported)."
+            )
+
+    def _density_volume(self, temperature):
+        """Cell density times volume, ``rho * V`` (density is T-independent)."""
+        density = np.asarray(evaluate_property(self.density, temperature), dtype=float)
+        if density.ndim == 0:
+            density = np.full(self.cv.shape, float(density))
+        if density.shape != self.cv.shape:
+            raise ValueError(
+                f"density must have shape {self.cv.shape}; got {density.shape}."
+            )
+        if not np.all(np.isfinite(density)) or np.any(density <= 0.0):
+            raise ValueError("density must contain finite positive values.")
+        return density * self.cv.cell_volumes
+
+    def _specific_heat_field(self, temperature):
+        """Specific heat evaluated at ``temperature``, as a cell field."""
+        specific_heat = np.asarray(
+            evaluate_property(self.specific_heat, temperature), dtype=float
+        )
+        if specific_heat.ndim == 0:
+            specific_heat = np.full(self.cv.shape, float(specific_heat))
+        if specific_heat.shape != self.cv.shape:
+            raise ValueError(
+                f"specific_heat must have shape {self.cv.shape}; "
+                f"got {specific_heat.shape}."
+            )
+        if not np.all(np.isfinite(specific_heat)) or np.any(specific_heat <= 0.0):
+            raise ValueError("specific_heat must contain finite positive values.")
+        return specific_heat
+
+    def _storage_residual(self, temperature_new, temperature_old, dt, density_volume):
+        """Flat enthalpy storage rate ``rho V (H_new - H_old) / dt``."""
+        difference = evaluate_property_enthalpy_difference(
+            self.specific_heat, temperature_old, temperature_new
+        )
+        return (density_volume * difference / dt).ravel()
+
+    def _storage_jacobian_diagonal(self, temperature_new, dt, density_volume):
+        """Flat diagonal of ``d(storage)/dT_new``: ``rho V cp(T_new) / dt``."""
+        specific_heat = self._specific_heat_field(temperature_new)
+        return (density_volume * specific_heat / dt).ravel()
+
+    def _secant_storage_coefficient(self, guess, old, dt, density_volume):
+        """Storage diagonal of the Picard linearisation about ``guess``.
+
+        The secant specific heat ``(H(guess) - H(old)) / (guess - old)``
+        makes the linearised storage ``storage * (T_new - old)`` exact at
+        the guess; at ``guess == old`` it falls back to ``cp(old)``.
+        """
+        if not self._specific_heat_is_dependent():
+            specific_heat = self._specific_heat_field(old)
+            return (density_volume * specific_heat / dt).ravel()
+
+        difference = evaluate_property_enthalpy_difference(
+            self.specific_heat, old, guess
+        )
+        effective = self._specific_heat_field(old)
+        delta = np.asarray(guess, dtype=float) - np.asarray(old, dtype=float)
+        np.divide(
+            difference,
+            delta,
+            out=effective,
+            where=delta != 0.0,
+        )
+        return (density_volume * effective / dt).ravel()
 
     def _conductivity(self, temperature):
         conductivity = evaluate_property(self.conductivity, temperature)
@@ -343,14 +656,85 @@ class ConductionProblem:
     def _conductivity_is_dependent(self):
         return hasattr(self.conductivity, "evaluate")
 
-    def _needs_picard(self):
-        return self._conductivity_is_dependent() or any(
-            getattr(condition, "needs_surface_temperature", False)
+    def _specific_heat_is_dependent(self):
+        return hasattr(self.specific_heat, "evaluate")
+
+    def _needs_nonlinear(self):
+        return (
+            self._conductivity_is_dependent()
+            or self._specific_heat_is_dependent()
+            or any(
+                getattr(condition, "needs_surface_temperature", False)
+                for condition in self.boundary_conditions
+            )
+        )
+
+    def _has_radiation(self):
+        return any(
+            isinstance(condition, Radiation)
             for condition in self.boundary_conditions
         )
 
-    def _solve_steady_once(self, temperature, *, permc_spec=None):
-        """One linearised steady solve at the given temperature iterate."""
+    def _jacobian_available(self):
+        """True when every boundary condition can be differentiated.
+
+        Built-in conditions are differentiated analytically; a duck-typed
+        condition with only ``flux_field`` (dispatched first by
+        :func:`tat.boundary_conditions.assemble_boundary_inputs`) carries no
+        temperature dependence.  A duck-typed condition exposing
+        ``conductances`` may depend on temperature in an unknown way and
+        rules the analytic Jacobian out.
+        """
+        for condition in self.boundary_conditions:
+            if isinstance(condition, _BUILTIN_BOUNDARY_TYPES):
+                continue
+            if callable(getattr(condition, "flux_field", None)):
+                continue
+            return False
+        return True
+
+    def _resolve_nonlinear_method(self, requested, linear_solver_name="direct"):
+        """Resolve ``nonlinear_solver`` to ``"newton"`` or ``"picard"``.
+
+        An explicit ``"newton"`` that cannot be honoured raises instead of
+        silently degrading; ``"auto"`` falls back to Picard when the
+        Jacobian is unavailable or the requested linear solver assumes a
+        symmetric operator (CG/MINRES) while the Newton Jacobian of a
+        temperature-dependent conductivity is non-symmetric.
+        """
+        _validate_nonlinear_solver(requested)
+
+        if requested == "picard":
+            return "picard"
+
+        symmetric_only = linear_solver_name in ("cg", "minres")
+        available = self._jacobian_available()
+
+        if requested == "newton":
+            if not available:
+                raise ValueError(
+                    "nonlinear_solver='newton' needs an analytic Jacobian, "
+                    "which a custom boundary condition with 'conductances' "
+                    "method does not provide; use nonlinear_solver='picard' "
+                    "or 'auto'."
+                )
+            if symmetric_only:
+                raise ValueError(
+                    "nonlinear_solver='newton' with linear_solver="
+                    f"'{linear_solver_name}' is not supported: CG/MINRES "
+                    "assume a symmetric operator but the Newton Jacobian "
+                    "is non-symmetric for temperature-dependent "
+                    "conductivity. Use linear_solver='direct', 'gmres' or "
+                    "'bicgstab', or nonlinear_solver='picard'."
+                )
+            return "newton"
+
+        if available and not symmetric_only:
+            return "newton"
+        return "picard"
+
+    def _steady_system(self, temperature):
+        """Assemble the steady operator and source at a temperature field."""
         conductivity = self._conductivity(temperature)
         surface = _boundary_face_temperatures(self.cv, temperature)
 
@@ -363,7 +747,7 @@ class ConductionProblem:
             )
         )
 
-        conduction, source = assemble_steady_conduction_system(
+        return assemble_steady_conduction_system(
             self.cv,
             internal_conductances=self._internal(conductivity),
             boundary_conductances=boundary_conductances or None,
@@ -374,6 +758,10 @@ class ConductionProblem:
             volumetric_heat_generation=self.volumetric_heat_generation,
         )
 
+    def _solve_steady_once(self, temperature, *, permc_spec=None):
+        """One linearised steady solve at the given temperature iterate."""
+        conduction, source = self._steady_system(temperature)
+
         ordering = (
             default_permc_spec(self.cv.shape) if permc_spec is None
             else permc_spec
@@ -382,35 +770,64 @@ class ConductionProblem:
 
         return linear.solution.reshape(self.cv.shape)
 
-    def _picard_steady(
+    def _nonlinear_steady(
         self,
         initial_temperature,
         *,
-        picard_tolerance=1e-8,
-        picard_max_iterations=100,
+        tolerance,
+        max_iterations,
+        method,
+        nonlinear_solver,
         permc_spec=None,
     ):
-        _validate_picard_options(picard_tolerance, picard_max_iterations)
+        """Solve ``Phi(T) = K(T) T - q(T) = 0`` by the shared nonlinear driver."""
+        ordering = (
+            default_permc_spec(self.cv.shape) if permc_spec is None
+            else permc_spec
+        )
 
-        temperature = np.array(initial_temperature, dtype=float, copy=True)
-        delta = np.inf
-        converged = False
-        iterations = 0
+        def picard_sweep(flat):
+            updated = self._solve_steady_once(
+                flat.reshape(self.cv.shape), permc_spec=permc_spec
+            )
+            return updated.ravel(), {}
 
-        for iterations in range(1, int(picard_max_iterations) + 1):
-            updated = self._solve_steady_once(temperature, permc_spec=permc_spec)
-            delta = float(np.max(np.abs(updated - temperature)))
-            temperature = updated
-            if delta <= picard_tolerance:
-                converged = True
-                break
+        def residual(flat):
+            conduction, source = self._steady_system(
+                flat.reshape(self.cv.shape)
+            )
+            return conduction @ flat - source
+
+        def jacobian(flat):
+            return self._flux_jacobian(flat.reshape(self.cv.shape))
+
+        def solve_linear(matrix, rhs):
+            matrix_csc = matrix.tocsc()
+            if ordering:
+                return splu(matrix_csc, permc_spec=ordering).solve(rhs)
+            return splu(matrix_csc).solve(rhs)
+
+        solution, iterations, delta, converged, _, _ = _drive_nonlinear_step(
+            picard_sweep=picard_sweep,
+            residual=residual if method == "newton" else None,
+            jacobian=jacobian if method == "newton" else None,
+            solve_linear=solve_linear,
+            guess=np.asarray(initial_temperature, dtype=float),
+            tolerance=tolerance,
+            max_iterations=max_iterations,
+            method=method,
+            nonlinear_solver=nonlinear_solver,
+            guard_positive=self._has_radiation(),
+            failure_context="for the steady solve",
+        )
 
         return PicardResult(
-            temperature=temperature,
+            temperature=solution.reshape(self.cv.shape),
             iterations=iterations,
             delta_temperature=delta,
             converged=converged,
         )
+
 
     def solve(self, dt, n_steps, initial_temperature, **options):
         """Advance the problem ``n_steps`` time steps of length ``dt``.
@@ -418,15 +835,19 @@ class ConductionProblem:
         The operator is constant over the run, so this is the fast path.
         Use :meth:`advance` when boundary data or sources vary with time;
         a callable ``volumetric_heat_generation`` is rejected here for
-        that reason.  A temperature-dependent conductivity or a
-        :class:`Radiation` boundary uses fixed-point iteration at every
-        step; pass ``picard_tolerance`` and ``picard_max_iterations`` as
-        options to control it.
-        ``options`` are passed to
-        :func:`tat.fvm.solver.solve_transient_conduction_steps`.
+        that reason.  A temperature-dependent conductivity, specific heat
+        (through the enthalpy storage form) or a :class:`Radiation`
+        boundary uses a nonlinear iteration at every step; pass
+        ``nonlinear_solver`` (``"auto"``/``"newton"``/``"picard"``),
+        ``picard_tolerance`` and ``picard_max_iterations`` as options to
+        control it.  Remaining ``options`` are passed to
+        :func:`tat.fvm.solver.solve_transient_conduction_steps` on the
+        linear path.
         """
+        nonlinear_solver = options.pop("nonlinear_solver", "auto")
+        _validate_nonlinear_solver(nonlinear_solver)
         initial_temperature = self._initial_temperature(initial_temperature)
-        self._check_constant_storage()
+        self._check_constant_density()
 
         if callable(self.volumetric_heat_generation):
             raise TypeError(
@@ -434,7 +855,7 @@ class ConductionProblem:
                 "advance(), which evaluates q(cv, t) at every time level."
             )
 
-        if not self._needs_picard():
+        if not self._needs_nonlinear():
             conductivity = self._conductivity(initial_temperature)
 
             boundary_conductances, boundary_temperatures, inward_fluxes = (
@@ -462,7 +883,11 @@ class ConductionProblem:
             )
 
         return self._solve_picard_steps(
-            dt, n_steps, initial_temperature, **options
+            dt,
+            n_steps,
+            initial_temperature,
+            nonlinear_solver=nonlinear_solver,
+            **options,
         )
 
     def _solve_picard_steps(self, dt, n_steps, initial_temperature, **options):
@@ -479,6 +904,8 @@ class ConductionProblem:
         tolerance = options.pop("picard_tolerance", 1e-8)
         max_iterations = options.pop("picard_max_iterations", 100)
         _validate_picard_options(tolerance, max_iterations)
+        nonlinear_solver = options.pop("nonlinear_solver", "auto")
+        _validate_nonlinear_solver(nonlinear_solver)
 
         store_steps = options.pop("store_steps", "all")
         callback = options.pop("callback", None)
@@ -519,6 +946,8 @@ class ConductionProblem:
         if permc_spec is None and solver_name == "direct":
             permc_spec = default_permc_spec(self.cv.shape)
 
+        method = self._resolve_nonlinear_method(nonlinear_solver, solver_name)
+
         estimate_condition = bool(options.pop("estimate_condition", False))
         if estimate_condition and solver_name != "direct":
             raise ValueError(
@@ -541,12 +970,8 @@ class ConductionProblem:
         if not np.isfinite(dt) or dt <= 0.0:
             raise ValueError("dt must be finite and positive.")
 
-        storage = cell_transient_coefficient(
-            self.cv, self.density, self.specific_heat, dt
-        ).ravel()
-        capacitance = cell_thermal_capacitance(
-            self.cv, self.density, self.specific_heat
-        ).ravel()
+        density_volume = self._density_volume(initial_temperature)
+        specific_heat_dependent = self._specific_heat_is_dependent()
 
         temperature = initial_temperature.copy()
         temperatures = np.empty((n_steps + 1, *self.cv.shape), dtype=float)
@@ -556,35 +981,70 @@ class ConductionProblem:
         iterations = np.zeros(n_steps, dtype=int)
         converged = np.ones(n_steps, dtype=bool)
 
-        for step in range(n_steps):
-            old = temperature.ravel()
-            guess = temperature
-            delta = np.inf
-            for iteration in range(1, int(max_iterations) + 1):
-                conductivity = self._conductivity(guess)
-                surface = _boundary_face_temperatures(self.cv, guess)
-                boundary_conductances, boundary_temperatures, inward_fluxes = (
-                    assemble_boundary_inputs(
-                        self.cv,
-                        conductivity,
-                        self.boundary_conditions,
-                        surface_temperature=surface,
-                    )
-                )
-                conduction, source = assemble_steady_conduction_system(
+        def assemble_at(field):
+            """Assemble K and q at a temperature field (no time dependence)."""
+            conductivity = self._conductivity(field)
+            surface = _boundary_face_temperatures(self.cv, field)
+            boundary_conductances, boundary_temperatures, inward_fluxes = (
+                assemble_boundary_inputs(
                     self.cv,
-                    internal_conductances=self._internal(conductivity),
-                    boundary_conductances=boundary_conductances or None,
-                    boundary_temperatures=boundary_temperatures or None,
-                    inward_heat_fluxes=inward_fluxes or None,
-                    periodic_conductances=periodic_conductances(
-                        self.cv, conductivity
-                    ) or None,
-                    volumetric_heat_generation=self.volumetric_heat_generation,
+                    conductivity,
+                    self.boundary_conditions,
+                    surface_temperature=surface,
                 )
+            )
+            return assemble_steady_conduction_system(
+                self.cv,
+                internal_conductances=self._internal(conductivity),
+                boundary_conductances=boundary_conductances or None,
+                boundary_temperatures=boundary_temperatures or None,
+                inward_heat_fluxes=inward_fluxes or None,
+                periodic_conductances=periodic_conductances(
+                    self.cv, conductivity
+                ) or None,
+                volumetric_heat_generation=self.volumetric_heat_generation,
+            )
+
+        def solve_linear(matrix, rhs):
+            if solver_name == "direct":
+                matrix_csc = matrix.tocsc()
+                factor = (
+                    splu(matrix_csc, permc_spec=permc_spec)
+                    if permc_spec
+                    else splu(matrix_csc)
+                )
+                return factor.solve(rhs), None
+            linear = solve_iterative(
+                matrix, rhs, method=solver_name, **solver_options
+            )
+            return linear.solution, linear
+
+        for step in range(n_steps):
+            old_field = temperature
+            old = old_field.ravel()
+            capacitance_old = (
+                density_volume * self._specific_heat_field(old_field)
+            ).ravel()
+            storage_constant = (
+                capacitance_old / dt if not specific_heat_dependent else None
+            )
+
+            def picard_sweep(flat_guess):
+                field = flat_guess.reshape(self.cv.shape)
+                conduction, source = assemble_at(field)
 
                 if theta < 0.5:
-                    _check_theta_step_stability(capacitance, conduction, theta, dt)
+                    _check_theta_step_stability(
+                        capacitance_old, conduction, theta, dt
+                    )
+
+                storage = (
+                    storage_constant
+                    if storage_constant is not None
+                    else self._secant_storage_coefficient(
+                        field, old_field, dt, density_volume
+                    )
+                )
 
                 rhs = storage * old
 
@@ -597,49 +1057,91 @@ class ConductionProblem:
                     theta * conduction + diags(storage, format="csr")
                 ).tocsr()
 
-                if solver_name == "direct":
-                    matrix_csc = matrix.tocsc()
-                    factor = (
-                        splu(matrix_csc, permc_spec=permc_spec)
-                        if permc_spec
-                        else splu(matrix_csc)
-                    )
-                    solution = factor.solve(rhs)
-                    linear = None
-                else:
-                    linear = solve_iterative(
-                        matrix, rhs, method=solver_name, **solver_options
-                    )
-                    solution = linear.solution
+                solution, linear = solve_linear(matrix, rhs)
+                return solution, {
+                    "linear": linear,
+                    "matrix": matrix,
+                    "rhs": rhs,
+                }
 
-                updated = solution.reshape(self.cv.shape)
-                delta = float(np.max(np.abs(updated - guess)))
-                guess = updated
-                if delta <= tolerance:
-                    break
+            residual = None
+            jacobian = None
+            if method == "newton":
+
+                def residual(flat):
+                    conduction, source = assemble_at(flat.reshape(self.cv.shape))
+                    value = self._storage_residual(
+                        flat.reshape(self.cv.shape), old_field, dt, density_volume
+                    ) + theta * (conduction @ flat - source)
+                    if theta < 1.0:
+                        value = value + (1.0 - theta) * (conduction @ old - source)
+                    return value
+
+                def jacobian(flat):
+                    field = flat.reshape(self.cv.shape)
+                    value = theta * self._flux_jacobian(field)
+                    if theta < 1.0:
+                        value = value + (1.0 - theta) * self._flux_jacobian(
+                            field, reference=old_field
+                        )
+                    value = value + diags(
+                        self._storage_jacobian_diagonal(
+                            field, dt, density_volume
+                        ),
+                        format="csr",
+                    )
+                    return value.tocsr()
+
+            solution, step_iterations, delta, step_converged, used_newton, info = (
+                _drive_nonlinear_step(
+                    picard_sweep=picard_sweep,
+                    residual=residual,
+                    jacobian=jacobian,
+                    solve_linear=lambda m, r: solve_linear(m, r)[0],
+                    guess=old,
+                    tolerance=tolerance,
+                    max_iterations=max_iterations,
+                    method=method,
+                    nonlinear_solver=nonlinear_solver,
+                    guard_positive=self._has_radiation(),
+                    failure_context=f"for step {step + 1}",
+                )
+            )
 
             if not np.all(np.isfinite(solution)):
                 raise RuntimeError("The solver produced a non-finite solution.")
 
-            temperature = guess
+            temperature = solution.reshape(self.cv.shape)
             temperatures[step + 1] = temperature
-            if linear is not None:
+            if used_newton:
+                if solver_name != "direct" or check_residuals:
+                    final_norm = float(np.linalg.norm(residual(solution)))
+                    initial_norm = float(np.linalg.norm(residual(old)))
+                    residual_norms[step] = final_norm
+                    relative_residuals[step] = (
+                        final_norm / initial_norm
+                        if initial_norm > 0.0
+                        else final_norm
+                    )
+            elif info.get("linear") is not None:
+                linear = info["linear"]
                 residual_norms[step] = linear.residual_norm
                 relative_residuals[step] = linear.relative_residual
-            elif check_residuals:
+            elif check_residuals and "matrix" in info:
                 residual_norms[step] = float(
-                    np.linalg.norm(matrix @ solution - rhs)
+                    np.linalg.norm(info["matrix"] @ solution - info["rhs"])
                 )
-                rhs_norm = float(np.linalg.norm(rhs))
+                rhs_norm = float(np.linalg.norm(info["rhs"]))
                 relative_residuals[step] = (
                     residual_norms[step] / rhs_norm
                     if rhs_norm > 0.0
                     else residual_norms[step]
                 )
-            iterations[step] = iteration
-            converged[step] = delta <= tolerance
+            iterations[step] = step_iterations
+            converged[step] = step_converged
             if callback is not None:
                 callback(step + 1, t0 + dt * (step + 1), temperature.copy())
+
 
         snapshot_steps = _resolve_snapshot_steps(n_steps, store_steps)
         stored = temperatures
@@ -672,6 +1174,7 @@ class ConductionProblem:
         permc_spec=None,
         picard_tolerance=1e-8,
         picard_max_iterations=100,
+        nonlinear_solver="auto",
         check_residuals=False,
         rannacher_steps=0,
     ):
@@ -722,8 +1225,15 @@ class ConductionProblem:
             ``MMD_AT_PLUS_A`` on a 3-D mesh and SciPy's default otherwise.
         picard_tolerance, picard_max_iterations : float, int
             Controls of the nonlinear outer iteration used when the
-            conductivity depends on temperature or a :class:`Radiation`
-            boundary is present.
+            conductivity or specific heat depends on temperature or a
+            :class:`Radiation` boundary is present.
+        nonlinear_solver : str
+            ``"auto"`` (the default) uses Picard-primed Newton with the
+            analytic Jacobian when available and falls back to Picard
+            iteration when Newton fails; ``"picard"`` forces the
+            fixed-point iteration.  A temperature-dependent specific heat
+            enters through the enthalpy storage form
+            ``rho (H(T_new) - H(T_old)) / dt`` in both.
         rannacher_steps : int, optional
             Number of backward-Euler substeps used to cover the first
             interval instead of the requested theta scheme (Rannacher
@@ -760,8 +1270,9 @@ class ConductionProblem:
 
         theta = float(theta)
         initial_temperature = self._initial_temperature(initial_temperature)
-        self._check_constant_storage()
+        self._check_constant_density()
         _validate_picard_options(picard_tolerance, picard_max_iterations)
+        _validate_nonlinear_solver(nonlinear_solver)
         _validate_rannacher_steps(rannacher_steps)
         if rannacher_steps and theta >= 1.0:
             raise ValueError(
@@ -779,10 +1290,11 @@ class ConductionProblem:
                 permc_spec=permc_spec,
                 picard_tolerance=picard_tolerance,
                 picard_max_iterations=picard_max_iterations,
+                nonlinear_solver=nonlinear_solver,
                 check_residuals=check_residuals,
             )
 
-        if self._needs_picard():
+        if self._needs_nonlinear():
             return self._advance_picard_steps(
                 times,
                 initial_temperature,
@@ -792,6 +1304,7 @@ class ConductionProblem:
                 permc_spec=permc_spec,
                 picard_tolerance=picard_tolerance,
                 picard_max_iterations=picard_max_iterations,
+                nonlinear_solver=nonlinear_solver,
                 check_residuals=check_residuals,
             )
 
@@ -973,6 +1486,7 @@ class ConductionProblem:
         permc_spec,
         picard_tolerance,
         picard_max_iterations,
+        nonlinear_solver,
         check_residuals,
     ):
         """Advance with backward-Euler substeps over the first interval.
@@ -989,6 +1503,7 @@ class ConductionProblem:
             permc_spec=permc_spec,
             picard_tolerance=picard_tolerance,
             picard_max_iterations=picard_max_iterations,
+            nonlinear_solver=nonlinear_solver,
             check_residuals=check_residuals,
         )
         sub_times = np.linspace(times[0], times[1], rannacher_steps + 1)
@@ -1071,19 +1586,23 @@ class ConductionProblem:
         permc_spec=None,
         picard_tolerance=1e-8,
         picard_max_iterations=100,
+        nonlinear_solver="auto",
         check_residuals=False,
     ):
-        """Advance through ``times`` with a Picard iteration at every step.
+        """Advance through ``times`` with a nonlinear iteration at every step.
 
-        Each time step solves the theta-scheme balance with a fixed-point
-        iteration on the new temperature level; the operator and source of
-        the old level enter the explicit part, so ``theta = 0.5`` keeps
-        second-order accuracy for time-dependent data here as well.  The
-        volumetric source is evaluated at both ends of the interval.  The
-        per-step diagnostics hold the Picard iteration count and its
+        Each time step solves the theta-scheme balance with the shared
+        nonlinear driver (Picard-primed Newton when available, Picard
+        otherwise; see :func:`_drive_nonlinear_step`); the operator and
+        source of the old level enter the explicit part, so ``theta = 0.5``
+        keeps second-order accuracy for time-dependent data here as well.
+        The volumetric source is evaluated at both ends of the interval.
+        The per-step diagnostics hold the nonlinear iteration count and its
         convergence flag; the true residual of the converged linear solve
         is reported by the iterative solvers and, for the direct solver,
-        only when ``check_residuals`` is set (NaN otherwise).
+        only when ``check_residuals`` is set (NaN otherwise).  When Newton
+        solves a step, the reported residual is the nonlinear residual
+        instead, normalised by its value at the old level.
         """
         n_steps = times.size - 1
         temperatures = np.empty((times.size, *self.cv.shape), dtype=float)
@@ -1101,7 +1620,7 @@ class ConductionProblem:
             "minres",
         ):
             raise ValueError(
-                "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab' "
+                "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab', "
                 "or 'minres'."
             )
         if solver_options is None:
@@ -1109,9 +1628,9 @@ class ConductionProblem:
         elif not isinstance(solver_options, dict):
             raise TypeError("solver_options must be a dictionary or None.")
 
-        capacitance = cell_thermal_capacitance(
-            self.cv, self.density, self.specific_heat
-        ).ravel()
+        method = self._resolve_nonlinear_method(nonlinear_solver, solver_name)
+        density_volume = self._density_volume(initial_temperature)
+        specific_heat_dependent = self._specific_heat_is_dependent()
 
         def assemble_at(temperature, time):
             """Assemble K and q at one time level from a temperature field."""
@@ -1141,21 +1660,52 @@ class ConductionProblem:
                 ),
             )
 
+        def solve_linear(matrix, rhs):
+            if solver_name == "direct":
+                if permc_spec is None:
+                    ordering = default_permc_spec(self.cv.shape)
+                else:
+                    ordering = permc_spec
+                matrix_csc = matrix.tocsc()
+                factor = (
+                    splu(matrix_csc, permc_spec=ordering)
+                    if ordering
+                    else splu(matrix_csc)
+                )
+                return factor.solve(rhs), None
+            linear = solve_iterative(
+                matrix, rhs, method=solver_name, **solver_options
+            )
+            return linear.solution, linear
+
         temperature = initial_temperature
         conduction_old, source_old = assemble_at(temperature, float(times[0]))
 
         for step in range(n_steps):
             time = float(times[step + 1])
             dt = float(times[step + 1] - times[step])
-            storage = capacitance / dt
-            old = temperatures[step].ravel()
+            old_field = temperature
+            old = old_field.ravel()
+            capacitance_old = (
+                density_volume * self._specific_heat_field(old_field)
+            ).ravel()
+            storage_constant = (
+                capacitance_old / dt if not specific_heat_dependent else None
+            )
+            phi_old = conduction_old @ old - source_old
 
-            _check_theta_step_stability(capacitance, conduction_old, theta, dt)
+            _check_theta_step_stability(capacitance_old, conduction_old, theta, dt)
 
-            guess = temperature
-            delta = np.inf
-            for iteration in range(1, int(picard_max_iterations) + 1):
-                conduction, source = assemble_at(guess, time)
+            def picard_sweep(flat_guess):
+                field = flat_guess.reshape(self.cv.shape)
+                conduction, source = assemble_at(field, time)
+                storage = (
+                    storage_constant
+                    if storage_constant is not None
+                    else self._secant_storage_coefficient(
+                        field, old_field, dt, density_volume
+                    )
+                )
                 rhs = storage * old + theta * source
 
                 if theta < 1.0:
@@ -1169,52 +1719,86 @@ class ConductionProblem:
                     theta * conduction + diags(storage, format="csr")
                 ).tocsr()
 
-                if solver_name == "direct":
-                    if permc_spec is None:
-                        ordering = default_permc_spec(self.cv.shape)
-                    else:
-                        ordering = permc_spec
-                    matrix_csc = matrix.tocsc()
-                    factor = (
-                        splu(matrix_csc, permc_spec=ordering)
-                        if ordering
-                        else splu(matrix_csc)
-                    )
-                    solution = factor.solve(rhs)
-                    linear = None
-                else:
-                    linear = solve_iterative(
-                        matrix, rhs, method=solver_name, **solver_options
-                    )
-                    solution = linear.solution
+                solution, linear = solve_linear(matrix, rhs)
+                return solution, {
+                    "linear": linear,
+                    "matrix": matrix,
+                    "rhs": rhs,
+                }
 
-                updated = solution.reshape(self.cv.shape)
-                delta = float(np.max(np.abs(updated - guess)))
-                guess = updated
-                if delta <= picard_tolerance:
-                    break
+            residual = None
+            jacobian = None
+            if method == "newton":
+
+                def residual(flat):
+                    field = flat.reshape(self.cv.shape)
+                    conduction, source = assemble_at(field, time)
+                    value = self._storage_residual(
+                        field, old_field, dt, density_volume
+                    ) + theta * (conduction @ flat - source)
+                    if theta < 1.0:
+                        value = value + (1.0 - theta) * phi_old
+                    return value
+
+                def jacobian(flat):
+                    field = flat.reshape(self.cv.shape)
+                    value = theta * self._flux_jacobian(field, time=time)
+                    value = value + diags(
+                        self._storage_jacobian_diagonal(
+                            field, dt, density_volume
+                        ),
+                        format="csr",
+                    )
+                    return value.tocsr()
+
+            solution, step_iterations, delta, step_converged, used_newton, info = (
+                _drive_nonlinear_step(
+                    picard_sweep=picard_sweep,
+                    residual=residual,
+                    jacobian=jacobian,
+                    solve_linear=lambda m, r: solve_linear(m, r)[0],
+                    guess=old,
+                    tolerance=picard_tolerance,
+                    max_iterations=picard_max_iterations,
+                    method=method,
+                    nonlinear_solver=nonlinear_solver,
+                    guard_positive=self._has_radiation(),
+                    failure_context=f"for step {step + 1}",
+                )
+            )
 
             if not np.all(np.isfinite(solution)):
                 raise RuntimeError("The solver produced a non-finite solution.")
 
-            temperature = guess
+            temperature = solution.reshape(self.cv.shape)
             temperatures[step + 1] = temperature
-            if linear is not None:
+            if used_newton:
+                if solver_name != "direct" or check_residuals:
+                    final_norm = float(np.linalg.norm(residual(solution)))
+                    initial_norm = float(np.linalg.norm(residual(old)))
+                    residual_norms[step] = final_norm
+                    relative_residuals[step] = (
+                        final_norm / initial_norm
+                        if initial_norm > 0.0
+                        else final_norm
+                    )
+            elif info.get("linear") is not None:
+                linear = info["linear"]
                 residual_norms[step] = linear.residual_norm
                 relative_residuals[step] = linear.relative_residual
-            elif check_residuals:
+            elif check_residuals and "matrix" in info:
                 residual_norms[step] = float(
-                    np.linalg.norm(matrix @ solution - rhs)
+                    np.linalg.norm(info["matrix"] @ solution - info["rhs"])
                 )
-                rhs_norm = float(np.linalg.norm(rhs))
+                rhs_norm = float(np.linalg.norm(info["rhs"]))
                 relative_residuals[step] = (
                     residual_norms[step] / rhs_norm
                     if rhs_norm > 0.0
                     else residual_norms[step]
                 )
-            iterations[step] = iteration
-            converged[step] = delta <= picard_tolerance
-            conduction_old, source_old = conduction, source
+            iterations[step] = step_iterations
+            converged[step] = step_converged
+            conduction_old, source_old = assemble_at(temperature, time)
 
         return TransientTimeSeriesResult(
             times=times,
@@ -1224,6 +1808,226 @@ class ConductionProblem:
             iterations=iterations,
             converged=converged,
         )
+
+
+    def _flux_jacobian(self, temperature, time=None, reference=None):
+        """Jacobian of the steady flux residual ``Phi(T) = K(T) T - q(T)``.
+
+        With ``reference=None`` this is ``dPhi/dT`` at ``temperature``.
+        With a reference field ``U`` it is ``d[K(T) U - q(T)]/dT`` at
+        ``temperature`` — the derivative the theta drivers need when their
+        fixed point mixes the operator at the new level with the old
+        temperature field.  A face conductance follows
+        ``G = 1 / (a_p/k_p + a_n/k_n + R_c)`` with geometry-only
+        coefficients ``a_p, a_n``, so ``dG/dT_p = G^2 a_p (dk_p/dT_p) / k_p^2``;
+        contact resistance is constant and enters only through ``G``.
+        Radiation is differentiated through the local surface balance by
+        implicit differentiation.
+        """
+        cv = self.cv
+        temperature = np.asarray(temperature, dtype=float)
+        conductivity = np.asarray(
+            evaluate_property(self.conductivity, temperature), dtype=float
+        )
+        if conductivity.ndim == 0:
+            conductivity = np.full(cv.shape, float(conductivity))
+        dk = np.asarray(
+            evaluate_property_derivative(self.conductivity, temperature),
+            dtype=float,
+        )
+
+        cell_ids = cv.cell_ids
+        rows = []
+        cols = []
+        data = []
+
+        def add_face_pair(p_ids, n_ids, pp, pn, np_, nn):
+            # Same (row, col) layout as assemble_internal_conduction:
+            # (p, p), (n, n), (p, n), (n, p).
+            rows.extend((p_ids, n_ids, p_ids, n_ids))
+            cols.extend((p_ids, n_ids, n_ids, p_ids))
+            data.extend((pp.ravel(), nn.ravel(), pn.ravel(), np_.ravel()))
+
+        def face_entries(conductance, dg_p, dg_n, t_p, t_n, u_p, u_n):
+            if reference is None:
+                delta = t_p - t_n
+                return (
+                    conductance + delta * dg_p,
+                    -conductance + delta * dg_n,
+                    -conductance - delta * dg_p,
+                    conductance - delta * dg_n,
+                )
+            delta = u_p - u_n
+            return (
+                dg_p * delta,
+                dg_n * delta,
+                -dg_p * delta,
+                -dg_n * delta,
+            )
+
+        internal = self._internal(conductivity)
+        for axis in range(cv.ndim):
+            p, n, _ = cv.internal_face_slices(axis)
+            conductance = np.asarray(internal[axis], dtype=float)
+            a_p, a_n = internal_face_resistance_coefficients(cv, axis)
+            dg_p = conductance**2 * a_p * dk[p] / conductivity[p] ** 2
+            dg_n = conductance**2 * a_n * dk[n] / conductivity[n] ** 2
+            entries = face_entries(
+                conductance,
+                dg_p,
+                dg_n,
+                temperature[p],
+                temperature[n],
+                reference[p] if reference is not None else None,
+                reference[n] if reference is not None else None,
+            )
+            add_face_pair(cell_ids[p].ravel(), cell_ids[n].ravel(), *entries)
+
+        for axis, values in periodic_conductances(cv, conductivity).items():
+            last, first, _, _ = cv.periodic_face_slices(axis)
+            conductance = np.asarray(values, dtype=float)
+            a_last, a_first = periodic_face_resistance_coefficients(cv, axis)
+            dg_last = (
+                conductance**2 * a_last * dk[last] / conductivity[last] ** 2
+            )
+            dg_first = (
+                conductance**2 * a_first * dk[first] / conductivity[first] ** 2
+            )
+            entries = face_entries(
+                conductance,
+                dg_last,
+                dg_first,
+                temperature[last],
+                temperature[first],
+                reference[last] if reference is not None else None,
+                reference[first] if reference is not None else None,
+            )
+            add_face_pair(cell_ids[last].ravel(), cell_ids[first].ravel(), *entries)
+
+        diagonal = np.zeros(cell_ids.size, dtype=float)
+        for condition in self.boundary_conditions:
+            if isinstance(condition, (Insulated, HeatFlux)):
+                continue
+            if not isinstance(condition, _BUILTIN_BOUNDARY_TYPES):
+                if callable(getattr(condition, "flux_field", None)):
+                    continue
+                raise ValueError(
+                    "The analytic flux Jacobian is not available for "
+                    f"{type(condition).__name__}."
+                )
+
+            axis, side = condition.axis, condition.side
+            cell, face = cv.boundary_face_slices(axis, side)
+            ids = cell_ids[cell].ravel()
+            t_cell = temperature[cell]
+            k_cell = conductivity[cell]
+            a_b = boundary_face_resistance_coefficient(cv, axis, side)
+            dk_cell = dk[cell]
+            u_cell = reference[cell] if reference is not None else None
+
+            if isinstance(condition, PrescribedTemperature):
+                conductance = boundary_face_conductance(
+                    cv, conductivity, axis, side
+                )
+                boundary_temperature = condition.temperature_field(cv, time)
+                dg = conductance**2 * a_b * dk_cell / k_cell**2
+                if reference is None:
+                    contribution = conductance + (t_cell - boundary_temperature) * dg
+                else:
+                    contribution = dg * (u_cell - boundary_temperature)
+            elif isinstance(condition, Convection):
+                conductance = condition.conductances(cv, conductivity, time)
+                ambient = condition.temperature_field(cv, time)
+                dg = conductance**2 * a_b * dk_cell / k_cell**2
+                if reference is None:
+                    contribution = conductance + (t_cell - ambient) * dg
+                else:
+                    contribution = dg * (u_cell - ambient)
+            else:  # Radiation
+                conduction = boundary_face_conductance(
+                    cv, conductivity, axis, side
+                )
+                face_temperature = radiation_face_temperature(
+                    cv, condition, conductivity, t_cell, time
+                )
+                ambient = condition.temperature_field(cv, time)
+                shape = np.shape(t_cell)
+                emissivity = _as_field(
+                    condition.emissivity, shape, "emissivity", time
+                )
+                epsilon_sigma = emissivity * condition.sigma
+                area = cv.face_areas[axis][face]
+                d_conduction = conduction**2 * a_b * dk_cell / k_cell**2
+                balance_derivative = (
+                    conduction
+                    + 4.0 * epsilon_sigma * area * face_temperature**3
+                )
+                d_face = np.divide(
+                    conduction + d_conduction * (t_cell - face_temperature),
+                    balance_derivative,
+                    out=np.zeros(shape, dtype=float),
+                    where=balance_derivative != 0.0,
+                )
+                if reference is None:
+                    contribution = (
+                        4.0 * epsilon_sigma * area * face_temperature**3 * d_face
+                    )
+                else:
+                    conductance = condition.conductances(
+                        cv,
+                        conductivity,
+                        time,
+                        surface_temperature=t_cell,
+                    )
+                    radiative = (
+                        epsilon_sigma
+                        * (ambient**2 + face_temperature**2)
+                        * (ambient + face_temperature)
+                    )
+                    convection = radiative * area
+                    d_radiative = (
+                        area
+                        * epsilon_sigma
+                        * (
+                            ambient**2
+                            + 2.0 * ambient * face_temperature
+                            + 3.0 * face_temperature**2
+                        )
+                        * d_face
+                    )
+                    d_conductance = conductance**2 * (
+                        np.divide(
+                            d_conduction,
+                            conduction**2,
+                            out=np.zeros(shape, dtype=float),
+                            where=conduction != 0.0,
+                        )
+                        + np.divide(
+                            d_radiative,
+                            convection**2,
+                            out=np.zeros(shape, dtype=float),
+                            where=convection != 0.0,
+                        )
+                    )
+                    contribution = d_conductance * (u_cell - ambient)
+
+            np.add.at(
+                diagonal, ids, np.asarray(contribution, dtype=float).ravel()
+            )
+
+        indices = np.arange(cell_ids.size)
+        rows.append(indices)
+        cols.append(indices)
+        data.append(diagonal)
+
+        return coo_matrix(
+            (
+                np.concatenate(data),
+                (np.concatenate(rows), np.concatenate(cols)),
+            ),
+            shape=(cell_ids.size, cell_ids.size),
+        ).tocsr()
+
 
     def _step_assembly(
         self, conductivity, internal, periodic, time, surface_temperature=None
@@ -1292,6 +2096,7 @@ class ConductionProblem:
         max_steps=10000,
         picard_tolerance=1e-8,
         picard_max_iterations=100,
+        nonlinear_solver="auto",
     ):
         """Advance to ``t_end`` with automatic time-step control.
 
@@ -1308,10 +2113,12 @@ class ConductionProblem:
         Boundary data and the volumetric source are evaluated at the end of
         the step for backward Euler and at the midpoint for Crank-Nicolson.
 
-        A temperature-dependent conductivity or a :class:`Radiation`
-        boundary adds a Picard fixed-point iteration over the trial step,
-        controlled by ``picard_tolerance`` and ``picard_max_iterations``.
-        Only the Crank-Nicolson system takes part in the iteration; the
+        A temperature-dependent conductivity or specific heat, or a
+        :class:`Radiation` boundary, adds a nonlinear iteration over the
+        trial step, controlled by ``picard_tolerance``,
+        ``picard_max_iterations`` and ``nonlinear_solver`` (``"auto"``
+        uses Picard-primed Newton when available).  Only the
+        Crank-Nicolson system takes part in the iteration; the
         backward-Euler solution that enters the error estimate is computed
         once from the converged state.  With time-independent boundary data
         and source, the conduction operator is assembled once for the whole
@@ -1348,15 +2155,23 @@ class ConductionProblem:
         ) or max_steps <= 0:
             raise ValueError("max_steps must be a positive integer.")
         _validate_picard_options(picard_tolerance, picard_max_iterations)
+        _validate_nonlinear_solver(nonlinear_solver)
 
-        nonlinear = self._needs_picard()
+        nonlinear = self._needs_nonlinear()
+        method = (
+            self._resolve_nonlinear_method(nonlinear_solver)
+            if nonlinear
+            else "picard"
+        )
         initial_temperature = self._initial_temperature(initial_temperature)
-        self._check_constant_storage()
+        self._check_constant_density()
         conductivity = self._conductivity(initial_temperature)
         internal = self._internal(conductivity)
         periodic = periodic_conductances(self.cv, conductivity) or None
-        capacitance = cell_thermal_capacitance(
-            self.cv, self.density, self.specific_heat
+        density_volume = self._density_volume(initial_temperature)
+        specific_heat_dependent = self._specific_heat_is_dependent()
+        capacitance = (
+            density_volume * self._specific_heat_field(initial_temperature)
         ).ravel()
 
         # With time-independent boundary data and source the operator and
@@ -1393,50 +2208,113 @@ class ConductionProblem:
             storage = capacitance / trial
 
             if nonlinear:
-                # Picard: the conductivity and any surface-temperature
-                # dependent boundary (radiation) are linearised about the
-                # current iterate of the new time level.  Only the
-                # Crank-Nicolson system drives the iteration; backward Euler
-                # enters just the error estimate below and is assembled and
-                # factorised once, from the converged state.
-                guess = old.copy()
-                for _ in range(int(picard_max_iterations)):
-                    state = guess.reshape(self.cv.shape)
-                    conductivity = self._conductivity(state)
-                    internal = self._internal(conductivity)
-                    periodic = (
-                        periodic_conductances(self.cv, conductivity) or None
-                    )
-                    surface = _boundary_face_temperatures(self.cv, state)
+                # Nonlinear iteration: the conductivity and any
+                # surface-temperature dependent boundary (radiation) are
+                # linearised about the current iterate of the new time
+                # level, driven by the shared Picard-primed Newton driver.
+                # Only the Crank-Nicolson system takes part in the
+                # iteration; backward Euler enters just the error estimate
+                # below and is assembled and factorised once, from the
+                # converged state.
+                old_field = old.reshape(self.cv.shape)
+                t_mid = t + 0.5 * trial
 
-                    conduction_mid, source_mid = self._step_assembly(
-                        conductivity, internal, periodic, t + 0.5 * trial,
-                        surface_temperature=surface,
+                def assemble_mid(field):
+                    conductivity_mid = self._conductivity(field)
+                    internal_mid = self._internal(conductivity_mid)
+                    periodic_mid = (
+                        periodic_conductances(self.cv, conductivity_mid) or None
+                    )
+                    surface_mid = _boundary_face_temperatures(self.cv, field)
+                    return self._step_assembly(
+                        conductivity_mid,
+                        internal_mid,
+                        periodic_mid,
+                        t_mid,
+                        surface_temperature=surface_mid,
                     )
 
+                def picard_sweep_cn(flat_guess):
+                    field = flat_guess.reshape(self.cv.shape)
+                    conduction_mid, source_mid = assemble_mid(field)
+                    storage_sweep = (
+                        storage
+                        if not specific_heat_dependent
+                        else self._secant_storage_coefficient(
+                            field, old_field, trial, density_volume
+                        )
+                    )
                     cn = splu(
-                        (0.5 * conduction_mid + diags(storage, format="csr")).tocsc()
+                        (
+                            0.5 * conduction_mid
+                            + diags(storage_sweep, format="csr")
+                        ).tocsc()
                     ).solve(
-                        storage * old - 0.5 * (conduction_mid @ old) + source_mid
+                        storage_sweep * old
+                        - 0.5 * (conduction_mid @ old)
+                        + source_mid
                     )
+                    return cn, {}
 
-                    if not np.all(np.isfinite(cn)):
-                        raise RuntimeError(
-                            "The solver produced a non-finite solution."
+                residual_cn = None
+                jacobian_cn = None
+                if method == "newton":
+
+                    def residual_cn(flat):
+                        field = flat.reshape(self.cv.shape)
+                        conduction_mid, source_mid = assemble_mid(field)
+                        return self._storage_residual(
+                            field, old_field, trial, density_volume
+                        ) + 0.5 * (
+                            (conduction_mid @ flat - source_mid)
+                            + (conduction_mid @ old - source_mid)
                         )
 
-                    delta = float(np.max(np.abs(cn - guess)))
-                    guess = cn.copy()
-                    if delta <= picard_tolerance:
-                        break
-                else:
+                    def jacobian_cn(flat):
+                        field = flat.reshape(self.cv.shape)
+                        value = 0.5 * self._flux_jacobian(field, time=t_mid)
+                        value = value + 0.5 * self._flux_jacobian(
+                            field, time=t_mid, reference=old_field
+                        )
+                        value = value + diags(
+                            self._storage_jacobian_diagonal(
+                                field, trial, density_volume
+                            ),
+                            format="csr",
+                        )
+                        return value.tocsr()
+
+                def solve_cn_linear(matrix, rhs):
+                    return splu(matrix.tocsc()).solve(rhs)
+
+                cn, _, _, cn_converged, _, _ = _drive_nonlinear_step(
+                    picard_sweep=picard_sweep_cn,
+                    residual=residual_cn,
+                    jacobian=jacobian_cn,
+                    solve_linear=solve_cn_linear,
+                    guess=old,
+                    tolerance=picard_tolerance,
+                    max_iterations=picard_max_iterations,
+                    method=method,
+                    nonlinear_solver=nonlinear_solver,
+                    guard_positive=self._has_radiation(),
+                    failure_context="for an adaptive step",
+                )
+
+                if not cn_converged:
                     raise RuntimeError(
-                        "The Picard iteration did not converge within "
+                        "The nonlinear iteration did not converge within "
                         f"picard_max_iterations={picard_max_iterations}; "
                         "raise picard_max_iterations or relax "
                         "picard_tolerance."
                     )
 
+                if not np.all(np.isfinite(cn)):
+                    raise RuntimeError(
+                        "The solver produced a non-finite solution."
+                    )
+
+                guess = cn
                 state = guess.reshape(self.cv.shape)
                 conductivity = self._conductivity(state)
                 internal = self._internal(conductivity)
@@ -1448,9 +2326,17 @@ class ConductionProblem:
                     surface_temperature=surface,
                 )
 
+                storage_be = (
+                    storage
+                    if not specific_heat_dependent
+                    else self._secant_storage_coefficient(
+                        state, old_field, trial, density_volume
+                    )
+                )
+
                 be = splu(
-                    (conduction_end + diags(storage, format="csr")).tocsc()
-                ).solve(storage * old + source_end)
+                    (conduction_end + diags(storage_be, format="csr")).tocsc()
+                ).solve(storage_be * old + source_end)
 
                 if not np.all(np.isfinite(be)):
                     raise RuntimeError(
@@ -1548,6 +2434,7 @@ class ConductionProblem:
         permc_spec=None,
         picard_tolerance=1e-8,
         picard_max_iterations=100,
+        nonlinear_solver="auto",
     ):
         """Solve the steady conduction problem and return the temperature.
 
@@ -1556,9 +2443,14 @@ class ConductionProblem:
         SuperLU ordering; ``None`` uses the mesh-dependent default.
 
         A temperature-dependent conductivity or a :class:`Radiation`
-        boundary is solved by fixed-point (Picard) iteration to
-        ``picard_tolerance`` on the largest temperature change.
+        boundary is solved by a nonlinear iteration to
+        ``picard_tolerance`` on the largest temperature change:
+        ``nonlinear_solver="auto"`` (the default) uses Picard-primed
+        Newton with the analytic Jacobian when available, falling back to
+        fixed-point (Picard) iteration when Newton fails; ``"newton"``
+        raises on failure instead.
         """
+        _validate_nonlinear_solver(nonlinear_solver)
         for condition in self.boundary_conditions:
             for name in (
                 "temperature",
@@ -1579,16 +2471,19 @@ class ConductionProblem:
                 "solve needs a constant source."
             )
 
-        if self._needs_picard():
-            result = self._picard_steady(
+        if self._needs_nonlinear():
+            method = self._resolve_nonlinear_method(nonlinear_solver)
+            result = self._nonlinear_steady(
                 self._steady_initial_temperature(),
-                picard_tolerance=picard_tolerance,
-                picard_max_iterations=picard_max_iterations,
+                tolerance=picard_tolerance,
+                max_iterations=picard_max_iterations,
+                method=method,
+                nonlinear_solver=nonlinear_solver,
                 permc_spec=permc_spec,
             )
             if not result.converged:
                 raise RuntimeError(
-                    "The steady Picard iteration did not converge within "
+                    "The steady nonlinear iteration did not converge within "
                     f"{picard_max_iterations} iterations "
                     f"(last change {result.delta_temperature:.3e} K)."
                 )

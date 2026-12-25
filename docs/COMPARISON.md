@@ -39,15 +39,15 @@ entries describe conduction-relevant capability, not overall worth.
 | Insulated / symmetry / periodic | ● insulated; periodic axes | ● no-flux default; periodic grids | ● zeroGradient, symmetry, cyclic | ● natural; ◐ periodic spaces | ● natural; PeriodicBC | ● insulation, symmetry, periodic |
 | Thermal contact resistance | ● `R_contact` on any internal face | ◐ via face-diffusivity fields, by hand | ◐ coupled patches = perfect contact; resistive baffles limited | ◐ interface/mortar formulations by hand | ● GapHeatTransfer; mortar gap conductance (e) | ● contact pairs / thin resistive layers (b) |
 | Volumetric heat source | ● incl. time-dependent callables | ● source terms | ● fvOptions | ● linear-form source | ● HeatSource kernels | ● domain heat sources |
-| Temperature-dependent k(T) | ● callable/tabulated, Picard | ◐ CellVariable updated in user sweep loop | ● solidThermo transport models | ● coefficient functions; automatic Jacobian | ● materials with ∂k/∂T (Newton-consistent) | ● material functions/tables of T |
-| Temperature-dependent cp(T) / enthalpy form | ○ constant cp | ◐ TransientTerm coefficient, user loop | ● Cp(T) thermo (enthalpy primary in CHT solids) | ● coefficient functions | ● material property functions | ● (apparent-cp infrastructure) |
+| Temperature-dependent k(T) | ● callable/tabulated, Newton+Picard | ◐ CellVariable updated in user sweep loop | ● solidThermo transport models | ● coefficient functions; automatic Jacobian | ● materials with ∂k/∂T (Newton-consistent) | ● material functions/tables of T |
+| Temperature-dependent cp(T) / enthalpy form | ● enthalpy storage form (constant/tabulated/callable cp) | ◐ TransientTerm coefficient, user loop | ● Cp(T) thermo (enthalpy primary in CHT solids) | ● coefficient functions | ● material property functions | ● (apparent-cp infrastructure) |
 | Phase change | ○ | ◐ phase-field solidification examples | ◐ meltingSolidification fvOption (fluid phase) | ◐ enthalpy/apparent-cp formulations by hand | ◐ application-level enthalpy models (f) | ● apparent-cp material + sharp Stefan interface |
 
 ## Solvers, scale and ecosystem
 
 | Capability | tat | FiPy | OpenFOAM | FEniCSx | MOOSE | COMSOL |
 |---|---|---|---|---|---|---|
-| Nonlinear solve (conduction) | ◐ Picard fixed-point (k(T), radiation); no Jacobian | ◐ sweep+relaxation outer loop; coupled equations | ◐ segregated corrector loops | ● SNES Newton, UFL-automatic Jacobians | ● Newton–Krylov (PJFNK), AD Jacobians | ● full Newton, adaptive linearization |
+| Nonlinear solve (conduction) | ◐ Picard-primed Newton, analytic Jacobian (k(T), cp(T), radiation); Picard fallback | ◐ sweep+relaxation outer loop; coupled equations | ◐ segregated corrector loops | ● SNES Newton, UFL-automatic Jacobians | ● Newton–Krylov (PJFNK), AD Jacobians | ● full Newton, adaptive linearization |
 | Direct sparse solver | ● SuperLU (default) | ● SciPy LU | ◐ UMFPACK option; iterative by design | ● PETSc LU (MUMPS/SUperLU_DIST) | ● PETSc direct (LU/MUMPS) | ● MUMPS/PARDISO |
 | Krylov + preconditioning | ● CG/MINRES/GMRES/BiCGSTAB, Jacobi/ILU | ● CG/GMRES (SciPy/PETSc/Trilinos) | ● PCG/PBiCGStab, DILU/GAMG | ● PETSc Krylov suite | ● PETSc Krylov suite | ● iterative solvers + preconditioners |
 | AMG / multigrid | ○ | ● PyAMG option | ● GAMG | ● Hypre via PETSc | ● Hypre via PETSc | ● multigrid/AMG preconditioners |

@@ -168,11 +168,12 @@ def test_adaptive_uses_picard_for_a_temperature_dependent_conductivity():
     np.testing.assert_allclose(adaptive.final_temperature, steady, atol=0.01)
 
 
-def test_adaptive_uses_picard_for_radiation():
+def test_adaptive_nonlinear_iteration_for_radiation():
     # A Radiation boundary is linearised about the surface temperature, so
-    # the adaptive step must run the same Picard loop as advance()/solve().
-    # Capping it at one iteration must fail to converge (old behaviour: the
-    # option was ignored and the surface stayed frozen).
+    # the adaptive step must run the same nonlinear iteration as
+    # advance()/solve().  Capping it at one iteration must fail to
+    # converge (old behaviour: the option was ignored and the surface
+    # stayed frozen).
     from tat.boundary_conditions import Radiation
 
     cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.05),), cells=(5,)))
@@ -190,7 +191,7 @@ def test_adaptive_uses_picard_for_radiation():
     converged = problem.advance_adaptive(400.0, 300.0, rtol=1e-4, dt_max=100.0)
     assert np.all(np.isfinite(converged.final_temperature))
 
-    with pytest.raises(RuntimeError, match="Picard"):
+    with pytest.raises(RuntimeError, match="nonlinear iteration did not converge"):
         problem.advance_adaptive(
             400.0, 300.0, rtol=1e-4, dt_max=100.0, picard_max_iterations=1
         )
@@ -247,7 +248,8 @@ def test_adaptive_picard_factorises_once_per_picard_iteration(monkeypatch):
     )
 
     result = problem.advance_adaptive(
-        20.0, 300.0, rtol=1e-4, atol=1e-7, dt_max=2.0
+        20.0, 300.0, rtol=1e-4, atol=1e-7, dt_max=2.0,
+        nonlinear_solver="picard",
     )
 
     assert np.all(np.isfinite(result.temperatures))
