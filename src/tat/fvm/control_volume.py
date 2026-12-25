@@ -1,5 +1,7 @@
 from numbers import Integral
 
+import numpy as np
+
 from tat.mesh.structured import StructuredMesh
 
 
@@ -15,6 +17,9 @@ class ControlVolume:
             raise TypeError("mesh must be a StructuredMesh instance.")
 
         self._mesh = mesh
+        # The flat cell indices depend only on the (immutable) mesh shape;
+        # assembling them once here spares every assembly call a rebuild.
+        self._cell_ids = np.arange(np.prod(mesh.shape)).reshape(mesh.shape)
 
     @property
     def mesh(self):
@@ -31,6 +36,14 @@ class ControlVolume:
     @property
     def cell_volumes(self):
         return self._mesh.cell_volumes
+
+    @property
+    def cell_ids(self):
+        """Flat cell indices ``0..N-1`` arranged in the mesh shape.
+
+        The array is built once and shared; treat it as read-only.
+        """
+        return self._cell_ids
 
     @property
     def face_areas(self):

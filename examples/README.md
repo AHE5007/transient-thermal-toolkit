@@ -30,6 +30,49 @@ The example creates the following under `results/benchmark_plate_2d/`:
 The model, material, mesh, time step, and Fourier-series mode limit are
 configurable near the top of the script.
 
+## Transient cooling of a solid sphere — the Heisler chart
+
+`heisler_sphere_cooling.py` reproduces one of the classical verification
+problems for transient conduction codes: a solid sphere at uniform
+temperature suddenly exposed to a cooler environment. The
+separation-of-variables series solution (Carslaw & Jaeger, §9.3; the
+Heisler charts of Incropera & DeWitt, §5.6) provides the analytical
+reference for Biot numbers 0.1, 0.5, 1, 5 and the prescribed-surface
+limit Bi → ∞.
+
+The numerical model uses the toolkit's spherical finite-volume mesh (a
+solid sphere as `(n, 1, 1)` cells on the `(r, θ, φ)` grid) with
+Crank–Nicolson time integration on a start-clustered time grid. The
+example draws the Heisler chart (centre-line temperature vs Fourier
+number), compares radial profiles with the series solution, plots the
+error history, and runs a joint space/time refinement study at Fo = 0.9.
+
+Run from the repository root:
+
+```bash
+uv sync --extra visualization
+uv run --extra visualization python examples/heisler_sphere_cooling.py
+```
+
+(or `MPLBACKEND=Agg python examples/heisler_sphere_cooling.py` with an
+editable install). The whole script — five chart runs, the eight
+convergence runs and the figure — takes about 7–8 s on a laptop.
+
+The example creates the following under `results/heisler_sphere_cooling/`:
+
+- `heisler_sphere.png` — four-panel verification figure
+- `validation_report.txt` — setup, error metrics, observed order, timing
+- `heisler_data.npz` — chart curves and convergence arrays
+
+Verification summary (80 radial cells, ΔT = 100 K, errors quoted over the
+Heisler range Fo ≥ 0.01): max |T − T_exact| over the radius is 1.6e-3 K
+(Bi = 0.1), 6.9e-3 K (Bi = 0.5), 1.2e-2 K (Bi = 1), 3.0e-2 K (Bi = 5) and
+4.7e-2 K (Bi → ∞). Joint refinement in space and time confirms the
+expected second order (observed 1.89 for Bi = 1, 1.93 for Bi → ∞).
+
+Geometry, material, mesh resolution, Biot numbers, and output times are
+configurable near the top of the script.
+
 
 ## Iterative linear solvers
 

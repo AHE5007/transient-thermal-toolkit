@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.1 · Python ≥ 3.10 · MIT licence
+Version 0.3.2 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -71,6 +71,53 @@ other drivers. `solve()` now rejects a callable `volumetric_heat_generation`
 with a clear error (use `advance()` for time-dependent sources) and honours
 `t0` on the nonlinear path.
 
+### 0.2 What changed in 0.3.2
+
+The remaining efficiency findings of the same review were implemented and
+the drivers were made consistent; computed solutions are unchanged (the
+small exceptions are listed below). Measured numbers are in
+`VERIFICATION.md §9`. In short:
+
+- the **iterative multi-step driver** now assembles the conduction
+  operator once per run instead of re-assembling (and re-validating) the
+  whole system at every step — a `linear_solver="cg"` run of 50 small
+  steps dropped from 50 assemblies to 1 and ran about 4× faster, with
+  bit-identical results; a preconditioner passed in `solver_options` is
+  built once and reused by every Krylov solve;
+- the **Picard path of `solve()`** assembles and solves each sweep inline
+  instead of re-entering `solve_transient_conduction_steps(n_steps=1)`
+  with full validation and result allocation on every sweep (bit-identical
+  results; the explicit-stability guard and all error messages are
+  preserved);
+- **`advance_adaptive`** no longer factorises the backward-Euler system
+  inside every Picard iteration — only the Crank-Nicolson system takes
+  part in the iteration and backward Euler is solved once per trial from
+  the converged state (37 % fewer factorisations and 1.5× faster on the
+  measured nonlinear run; results move within the Picard tolerance).
+  With time-independent boundary data and source the conduction operator
+  is assembled once per run instead of twice per trial, bit-for-bit the
+  same result (2.8× faster on the measured run);
+- **`solve_iterative`** no longer computes a true residual norm inside
+  every CG/BiCGSTAB/MINRES iteration — that extra sparse matrix-vector
+  product per iteration roughly doubled the cost of every iterative
+  solve. The per-iteration `residual_history` of those methods is now
+  opt-in via `track_residual_history=True` (GMRES is unaffected, its
+  history was always free). Solutions, iteration counts and the final
+  residual are unchanged; the measured 400×400 CG solve dropped from
+  2317 to 1159 matrix-vector products;
+- **`advance()` follows the residual policy of `solve()`**: with the
+  direct solver, `residual_norms` and `relative_residuals` are NaN by
+  default (an LU solve is exact; the diagnostic costs a matrix-vector
+  product per step) and are computed when `check_residuals=True` is
+  passed. The iterative solvers always report the true residual, as
+  before. **If you read `result.residual_norms` after `advance()` with
+  the direct solver, pass `check_residuals=True`** — this is the one
+  default-behaviour change of 0.3.2;
+- the explicit-stability guard reads the operator diagonal directly from
+  the conductance arrays instead of assembling the sparse system for it,
+  and `ControlVolume.cell_ids` caches the cell index array that every
+  assembly call used to rebuild.
+
 ---
 
 ## 1. Installation
@@ -139,7 +186,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.1
+print(tat.__version__)                     # 0.3.2
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -156,7 +203,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.1` followed by a temperature range that has relaxed
+Expected output: `0.3.2` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 
@@ -890,6 +937,10 @@ Properties of `advance`:
   produces) also keep the factor.
 - `volumetric_heat_generation` may be `q(cv, t)` and is re-evaluated at each
   step.
+- The true-residual diagnostic follows the same opt-in policy as `solve()`:
+  with the direct solver `residual_norms` and `relative_residuals` are NaN
+  unless `check_residuals=True`; the iterative solvers always report the
+  true residual of every Krylov solve (§8.10).
 
 ### 8.4 `initial_temperature`
 
@@ -950,8 +1001,12 @@ Return fields (`AdaptiveTimeSeriesResult`): `times`, `temperatures`,
 
 The adaptive stepper runs the Picard loop for a `k(T)` and for `Radiation`
 (`picard_tolerance`, `picard_max_iterations` are accepted) — the same as the
-other drivers. Before 0.3.0 it froze the conductivity at the initial state;
-that was fixed and is covered by regression tests.
+other drivers. Only the Crank-Nicolson system takes part in the iteration;
+the backward-Euler solution that enters the error estimate is solved once
+per trial from the converged state. With time-independent boundary data and
+source the conduction operator is assembled once for the whole run instead
+of twice per trial. Before 0.3.0 it froze the conductivity at the initial
+state; that was fixed and is covered by regression tests.
 
 A nonlinear adaptive run:
 
@@ -1007,7 +1062,7 @@ print(one_step.temperature.shape, one_step.residual_norm)
 
 `TransientSolveResult` carries `temperature`, `residual_norm`,
 `relative_residual`, `matrix`, `rhs`, `condition_estimate`, `linear_solver`,
-`converged`, `iterations`, `residual_history`.
+`converged`, `iterations`, `residual_history` (empty for CG/BiCGSTAB/MINRES unless `track_residual_history=True`, see §11.2).
 
 `solve_transient_conduction_steps` behaves like `problem.solve` but takes
 raw dictionaries:
@@ -1081,7 +1136,10 @@ For the direct solver the true residual is a machine-precision quantity by
 construction, so computing it (one extra sparse mat-vec per step) is off by
 default: `residual_norms` and `relative_residuals` are NaN unless
 `check_residuals=True`. The iterative driver always reports the true
-residual of every Krylov solve.
+residual of every Krylov solve. `advance()` follows exactly the same
+policy (since 0.3.2): its `check_residuals` parameter defaults to `False`
+and the direct solver leaves the diagnostic arrays NaN unless you ask for
+them.
 
 ---
 
@@ -1287,6 +1345,15 @@ Choose by matrix property:
 `result.converged`, `result.iterations`, `result.residual_norms` are
 available either as arrays (per step) or scalars (one-step `solve_transient_conduction`).
 
+`solve_iterative` computes the true residual norm of the final iterate but
+does not record a residual history for CG, BiCGSTAB and MINRES unless you
+ask for it with `track_residual_history=True` (directly or through
+`solver_options=`): recording `‖rhs − A·x_k‖` at every iteration costs one
+extra sparse matrix-vector product per iteration and used to double the
+cost of every iterative solve. The iteration count, the convergence flag
+and the final residual norm are always exact either way. GMRES always
+records SciPy's own preconditioned residual estimates, which come free.
+
 Interactive use through the low-level API:
 
 ```python
@@ -1322,7 +1389,12 @@ you are doing.
 
 ### 11.3 When iterative beats direct
 
-From the bundled scalability benchmark (40×40 to 400×400, 180 steps each):
+From the bundled scalability benchmark (40×40 to 400×400, 180 steps each;
+its wall times predate 0.3.2, where the iterative multi-step driver stopped
+re-assembling the operator every step and CG/BiCGSTAB/MINRES stopped paying
+a second matrix-vector product per iteration — iterative runs are now
+substantially faster than the bundled report, with identical iteration
+counts and solutions):
 
 - Direct is fastest for 2-D up to a few thousand unknowns, and its factor
   cost grows with fill-in (see §15).
@@ -1743,6 +1815,12 @@ Both direct-solver orderings give the same result.
 with a double Fourier series at t = 900 s: **max absolute error 2.43e-2 K**
 (MAE 9.87e-3 K). This is the regression guard for the solver.
 
+A companion example, `examples/heisler_sphere_cooling.py`, reproduces the
+classical Heisler chart for transient cooling of a solid sphere against
+the Carslaw & Jaeger series (Biot numbers 0.1 to ∞): errors over the
+chart range stay below 5e-2 K on an 80-cell radial mesh and joint
+space/time refinement confirms second order (observed 1.9).
+
 ### 16.5 Internal analytic checks (test suite)
 
 - 1-D slab vs Fourier series (order > 1.9); steady hollow-cylinder log
@@ -1827,7 +1905,7 @@ ConductionProblem(cv, conductivity, density, specific_heat,
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver="direct",
          solver_options=None, permc_spec=None, picard_tolerance=1e-8,
-         picard_max_iterations=100)
+         picard_max_iterations=100, check_residuals=False)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,

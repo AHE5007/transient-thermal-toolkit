@@ -6,7 +6,7 @@ from scipy.sparse import coo_matrix, csr_matrix, diags
 
 def assemble_internal_conduction(cv, internal_conductances):
     """Assemble internal conductive-face contributions into a CSR matrix."""
-    cell_ids = np.arange(np.prod(cv.shape)).reshape(cv.shape)
+    cell_ids = cv.cell_ids
 
     rows = []
     cols = []
@@ -56,7 +56,7 @@ def assemble_internal_conduction(cv, internal_conductances):
 
 def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperatures):
     """Assemble prescribed-temperature boundary contributions."""
-    cell_ids = np.arange(np.prod(cv.shape)).reshape(cv.shape)
+    cell_ids = cv.cell_ids
 
     rows = []
     cols = []
@@ -116,7 +116,7 @@ def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperat
 def assemble_heat_flux_boundaries(cv, inward_heat_fluxes):
     """Assemble prescribed inward boundary heat fluxes into the RHS."""
     rhs = np.zeros(np.prod(cv.shape), dtype=float)
-    cell_ids = np.arange(np.prod(cv.shape)).reshape(cv.shape)
+    cell_ids = cv.cell_ids
 
     for (axis, side), flux in inward_heat_fluxes.items():
         cell, face = cv.boundary_face_slices(axis, side)
@@ -158,7 +158,7 @@ def assemble_heat_generation(cv, volumetric_heat_generation):
 def assemble_periodic_conduction(cv, periodic_conductances):
     """Assemble periodic conductive connections into a CSR matrix."""
 
-    cell_ids = np.arange(np.prod(cv.shape)).reshape(cv.shape)
+    cell_ids = cv.cell_ids
 
     rows = []
     cols = []
@@ -432,3 +432,101 @@ def cell_transient_source(cv, density, specific_heat, dt, old_temperature):
         raise ValueError("old_temperature must contain finite values.")
 
     return coefficient * old_temperature
+
+
+def steady_conduction_diagonal(
+    cv,
+    internal_conductances=None,
+    boundary_conductances=None,
+    boundary_temperatures=None,
+    periodic_conductances=None,
+):
+    """Diagonal of the steady conduction operator, without assembling it.
+
+    The diagonal entry of a cell is the sum of the conductances of every
+    face attached to it (internal faces once per adjacent cell, Dirichlet
+    and Robin boundary faces, periodic seam connections).  This is exactly
+    ``assemble_steady_conduction_system(...)[0].diagonal()`` for the same
+    inputs, including the same input validation, but it costs one pass over
+    the conductance arrays instead of a full sparse assembly.
+
+    Returns
+    -------
+    ndarray
+        Flattened diagonal of the conduction operator, one entry per cell.
+    """
+    diagonal = np.zeros(int(np.prod(cv.shape)), dtype=float)
+    cell_ids = cv.cell_ids
+
+    if internal_conductances is not None:
+        for axis, conductances in internal_conductances.items():
+            p, n, face = cv.internal_face_slices(axis)
+
+            g = np.asarray(conductances, dtype=float)
+            expected_shape = cv.face_areas[axis][face].shape
+
+            if g.shape != expected_shape:
+                raise ValueError(
+                    f"Conductances for axis {axis} must have shape {expected_shape}."
+                )
+
+            if not np.all(np.isfinite(g)):
+                raise ValueError("Conductances must be finite.")
+
+            if np.any(g < 0.0):
+                raise ValueError("Conductances must be non-negative.")
+
+            np.add.at(diagonal, cell_ids[p].ravel(), g.ravel())
+            np.add.at(diagonal, cell_ids[n].ravel(), g.ravel())
+
+    if (boundary_conductances is None) != (boundary_temperatures is None):
+        raise ValueError(
+            "Boundary conductances and temperatures must be provided together."
+        )
+
+    if boundary_conductances is not None:
+        if set(boundary_conductances) != set(boundary_temperatures):
+            raise ValueError("Conductance and temperature boundary keys must match.")
+
+        for key, conductances in boundary_conductances.items():
+            axis, side = key
+            cell, face = cv.boundary_face_slices(axis, side)
+
+            g = np.asarray(conductances, dtype=float)
+            tb = np.asarray(boundary_temperatures[key], dtype=float)
+
+            expected_shape = cv.face_areas[axis][face].shape
+
+            if g.shape != expected_shape or tb.shape != expected_shape:
+                raise ValueError(
+                    f"Boundary fields for {key} must have shape {expected_shape}."
+                )
+
+            if not np.all(np.isfinite(g)) or np.any(g < 0.0):
+                raise ValueError("Boundary conductances must be finite and non-negative.")
+
+            if not np.all(np.isfinite(tb)):
+                raise ValueError("Boundary temperatures must be finite.")
+
+            np.add.at(diagonal, cell_ids[cell].ravel(), g.ravel())
+
+    if periodic_conductances is not None:
+        for axis, conductances in periodic_conductances.items():
+            last, first, lower, upper = cv.periodic_face_slices(axis)
+
+            g = np.asarray(conductances, dtype=float)
+            expected_shape = cv.face_areas[axis][lower].shape
+
+            if g.shape != expected_shape:
+                raise ValueError(
+                    f"Periodic conductances for axis {axis} "
+                    f"must have shape {expected_shape}."
+                )
+
+            if not np.all(np.isfinite(g)) or np.any(g < 0.0):
+                raise ValueError("Periodic conductances must be finite and non-negative.")
+
+            np.add.at(diagonal, cell_ids[last].ravel(), g.ravel())
+            np.add.at(diagonal, cell_ids[first].ravel(), g.ravel())
+
+    return diagonal

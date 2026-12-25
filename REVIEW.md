@@ -1,22 +1,25 @@
 # Scientific / mathematical / efficiency review of the source code
 
-Review of `src/tat` (v0.3.0, branch `arena/f37a39f3-transient-thermal-toolkit`) with
-respect to numerical correctness, mathematical consistency and computational
-efficiency.  Every finding below was verified with a runnable experiment against
-the current code; the numbers quoted were measured, not estimated.  Line
-references are to the current branch.
+Review of `src/tat` (v0.3.0) with respect to numerical correctness,
+mathematical consistency and computational efficiency.  Every finding below
+was verified with a runnable experiment against the current code; the
+numbers quoted were measured, not estimated.  Line references are to the
+code as it stood at v0.3.0.
 
 Baseline: `python -m pytest -q` → **484 passed, 1 skipped**.
 
-> **Implementation status.** Fixes #1, #3, #2, #4, #5 and #8 have been
-> implemented on the branch `arena/f37a39f3-transient-thermal-toolkit` in the
-> order #1 → #3 → #2 (including #6 and #7) → #4 → #5/#8, each with regression
-> tests and updated documentation; the package version was bumped to 0.3.1
-> and the measured improvements quoted below were reproduced after the fixes
-> (for example `advance()` with a constant operator: 281 → 1 LU
-> factorisations, 1.76 s → 0.56 s).  See `VERIFICATION.md §8` for the list of
-> result-changing corrections and `USER_GUIDE.md §0.1` for the user-facing
-> summary.  Findings #9–#12 remain open and are listed below unchanged.
+> **Implementation status.** All findings have been fixed.  #1, #3, #2,
+> #4, #5 and #8 were implemented first (in the order #1 → #3 → #2,
+> including #6 and #7 → #4 → #5/#8) and shipped as 0.3.1; the remaining
+> efficiency findings #9–#12 and the `AdaptiveTimeSeriesResult` docstring
+> attribution followed in 0.3.2.  Every fix has regression tests and the
+> measured improvements quoted below were reproduced after the fixes (for
+> example `advance()` with a constant operator: 281 → 1 LU factorisations,
+> 1.76 s → 0.56 s; the 400×400 CG solve: 2317 → 1159 matrix-vector
+> products).  See `VERIFICATION.md §8` and `§9` for the measured
+> before/after numbers and `USER_GUIDE.md §0.1`/`§0.2` for the user-facing
+> summaries.  The findings below are kept unchanged as the historical
+> record of the review.
 
 ---
 

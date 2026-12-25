@@ -1262,3 +1262,72 @@ def test_transient_assembly_matches_backward_euler_solution():
     assert result.solution[0] == pytest.approx(
         expected_temperature, rel=1e-12
     )
+
+
+def test_steady_conduction_diagonal_matches_the_assembled_diagonal():
+    from tat.fvm.assembly import steady_conduction_diagonal
+    from tat.models import internal_conductances, periodic_conductances
+
+    cv = ControlVolume(
+        CartesianMesh(
+            bounds=((0.0, 1.0), (0.0, 2.0)),
+            cells=(6, 4),
+            periodic_axes=(True, False),
+        )
+    )
+    internal = internal_conductances(cv, 15.0)
+    periodic = periodic_conductances(cv, 15.0)
+    conductances = {
+        (1, "lower"): np.full(6, 30.0),
+        (1, "upper"): np.full(6, 45.0),
+    }
+    temperatures = {
+        (1, "lower"): np.full(6, 400.0),
+        (1, "upper"): np.full(6, 300.0),
+    }
+
+    matrix, _ = assemble_steady_conduction_system(
+        cv,
+        internal_conductances=internal,
+        boundary_conductances=conductances,
+        boundary_temperatures=temperatures,
+        periodic_conductances=periodic,
+    )
+    diagonal = steady_conduction_diagonal(
+        cv,
+        internal_conductances=internal,
+        boundary_conductances=conductances,
+        boundary_temperatures=temperatures,
+        periodic_conductances=periodic,
+    )
+
+    np.testing.assert_array_equal(matrix.diagonal(), diagonal)
+
+
+def test_steady_conduction_diagonal_validates_like_the_assembly():
+    from tat.fvm.assembly import steady_conduction_diagonal
+    from tat.models import internal_conductances
+
+    cv = ControlVolume(
+        CartesianMesh(bounds=((0.0, 1.0),), cells=(4,))
+    )
+
+    # Boundary conductances without temperatures.
+    with pytest.raises(ValueError, match="provided together"):
+        steady_conduction_diagonal(
+            cv, boundary_conductances={(0, "lower"): np.array([1.0])}
+        )
+
+    # Wrong internal-conduction shape.
+    bad = internal_conductances(cv, 15.0)
+    bad[0] = np.zeros(2)
+    with pytest.raises(ValueError, match="must have shape"):
+        steady_conduction_diagonal(cv, internal_conductances=bad)
+
+    # Negative boundary conductance.
+    with pytest.raises(ValueError, match="non-negative"):
+        steady_conduction_diagonal(
+            cv,
+            boundary_conductances={(0, "lower"): np.array(-1.0)},
+            boundary_temperatures={(0, "lower"): np.array(300.0)},
+        )
