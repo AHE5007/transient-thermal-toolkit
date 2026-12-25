@@ -49,7 +49,11 @@ from tat.properties import (
     evaluate_property_derivative,
     evaluate_property_enthalpy_difference,
 )
-from tat.solvers import solve_iterative, solve_sparse_direct
+from tat.solvers import (
+    resolve_preconditioner,
+    solve_iterative,
+    solve_sparse_direct,
+)
 from tat.solvers.linear import default_permc_spec
 
 #: Built-in boundary classes whose data can depend on time only through
@@ -224,6 +228,35 @@ class _NonlinearStepFailure(RuntimeError):
     def __init__(self, message, iterations=0):
         super().__init__(message)
         self.iterations = iterations
+
+
+def _validate_linear_solver_choice(linear_solver, solver_options):
+    """Validate a ``linear_solver``/``solver_options`` pair.
+
+    Returns ``(solver_name, options)`` with the name lower-cased and the
+    options copied into a fresh dict.  Mirrors the validation in
+    :meth:`ConductionProblem.solve`.
+    """
+    solver_name = str(linear_solver).lower()
+    if solver_name != "direct" and solver_name not in (
+        "cg",
+        "gmres",
+        "bicgstab",
+        "minres",
+    ):
+        raise ValueError(
+            "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab', "
+            "or 'minres'."
+        )
+    if solver_options is None:
+        options = {}
+    elif not isinstance(solver_options, dict):
+        raise TypeError("solver_options must be a dictionary or None.")
+    else:
+        options = dict(solver_options)
+    if solver_name == "direct" and options:
+        raise ValueError("solver_options are only used by iterative solvers.")
+    return solver_name, options
 
 
 def _newton_step(
@@ -758,9 +791,28 @@ class ConductionProblem:
             volumetric_heat_generation=self.volumetric_heat_generation,
         )
 
-    def _solve_steady_once(self, temperature, *, permc_spec=None):
+    def _solve_steady_once(
+        self, temperature, *, permc_spec=None, linear_solver="direct",
+        solver_options=None,
+    ):
         """One linearised steady solve at the given temperature iterate."""
         conduction, source = self._steady_system(temperature)
+
+        if str(linear_solver).lower() != "direct":
+            options, preconditioner = resolve_preconditioner(
+                solver_options, conduction
+            )
+            linear = solve_iterative(
+                conduction, source, method=str(linear_solver).lower(),
+                M=preconditioner, **options,
+            )
+            if not linear.converged:
+                raise RuntimeError(
+                    "The iterative steady solve did not converge "
+                    f"(info={linear.info}, "
+                    f"iterations={linear.iterations})."
+                )
+            return linear.solution.reshape(self.cv.shape)
 
         ordering = (
             default_permc_spec(self.cv.shape) if permc_spec is None
@@ -779,6 +831,8 @@ class ConductionProblem:
         method,
         nonlinear_solver,
         permc_spec=None,
+        linear_solver="direct",
+        solver_options=None,
     ):
         """Solve ``Phi(T) = K(T) T - q(T) = 0`` by the shared nonlinear driver."""
         ordering = (
@@ -788,7 +842,10 @@ class ConductionProblem:
 
         def picard_sweep(flat):
             updated = self._solve_steady_once(
-                flat.reshape(self.cv.shape), permc_spec=permc_spec
+                flat.reshape(self.cv.shape),
+                permc_spec=permc_spec,
+                linear_solver=linear_solver,
+                solver_options=solver_options,
             )
             return updated.ravel(), {}
 
@@ -802,6 +859,21 @@ class ConductionProblem:
             return self._flux_jacobian(flat.reshape(self.cv.shape))
 
         def solve_linear(matrix, rhs):
+            if str(linear_solver).lower() != "direct":
+                options, preconditioner = resolve_preconditioner(
+                    solver_options, matrix
+                )
+                linear = solve_iterative(
+                    matrix, rhs, method=str(linear_solver).lower(),
+                    M=preconditioner, **options,
+                )
+                if not linear.converged:
+                    raise RuntimeError(
+                        "The iterative Jacobian solve did not converge "
+                        f"(info={linear.info}, "
+                        f"iterations={linear.iterations})."
+                    )
+                return linear.solution
             matrix_csc = matrix.tocsc()
             if ordering:
                 return splu(matrix_csc, permc_spec=ordering).solve(rhs)
@@ -1014,8 +1086,11 @@ class ConductionProblem:
                     else splu(matrix_csc)
                 )
                 return factor.solve(rhs), None
+            options, preconditioner = resolve_preconditioner(
+                solver_options, matrix
+            )
             linear = solve_iterative(
-                matrix, rhs, method=solver_name, **solver_options
+                matrix, rhs, method=solver_name, M=preconditioner, **options
             )
             return linear.solution, linear
 
@@ -1367,6 +1442,7 @@ class ConductionProblem:
         matrix = None
         cached_conduction = None
         cached_storage = None
+        cached_preconditioner = None
 
         conduction_old, source_old = assemble_at(float(times[0]))
 
@@ -1435,8 +1511,38 @@ class ConductionProblem:
                 matrix = (
                     theta * conduction + diags(storage, format="csr")
                 ).tocsr()
+                # Rebuild a named preconditioner only when the operator
+                # changes; with a constant operator (the usual case) one
+                # hierarchy serves every step.
+                same_operator = cached_preconditioner is not None and (
+                    np.array_equal(matrix.data, cached_preconditioner[1])
+                    and np.array_equal(matrix.indices, cached_preconditioner[2])
+                    and np.array_equal(matrix.indptr, cached_preconditioner[3])
+                )
+                if not same_operator:
+                    _, preconditioner = resolve_preconditioner(
+                        solver_options, matrix
+                    )
+                    cached_preconditioner = (
+                        preconditioner,
+                        matrix.data.copy(),
+                        matrix.indices.copy(),
+                        matrix.indptr.copy(),
+                    )
+                else:
+                    preconditioner = cached_preconditioner[0]
                 linear = solve_iterative(
-                    matrix, rhs, method=solver_name, **solver_options
+                    matrix,
+                    rhs,
+                    method=solver_name,
+                    M=preconditioner,
+                    **(
+                        {
+                            key: value
+                            for key, value in solver_options.items()
+                            if key not in ("preconditioner", "M")
+                        }
+                    ),
                 )
                 solution = linear.solution
                 iterations[step] = linear.iterations
@@ -1673,8 +1779,11 @@ class ConductionProblem:
                     else splu(matrix_csc)
                 )
                 return factor.solve(rhs), None
+            options, preconditioner = resolve_preconditioner(
+                solver_options, matrix
+            )
             linear = solve_iterative(
-                matrix, rhs, method=solver_name, **solver_options
+                matrix, rhs, method=solver_name, M=preconditioner, **options
             )
             return linear.solution, linear
 
@@ -2435,6 +2544,8 @@ class ConductionProblem:
         picard_tolerance=1e-8,
         picard_max_iterations=100,
         nonlinear_solver="auto",
+        linear_solver="direct",
+        solver_options=None,
     ):
         """Solve the steady conduction problem and return the temperature.
 
@@ -2449,6 +2560,13 @@ class ConductionProblem:
         Newton with the analytic Jacobian when available, falling back to
         fixed-point (Picard) iteration when Newton fails; ``"newton"``
         raises on failure instead.
+
+        For large systems ``linear_solver`` may be ``"cg"``, ``"gmres"``,
+        ``"bicgstab"`` or ``"minres"`` with ``solver_options`` passed to
+        the iterative solver - including ``{"preconditioner": "amg"}``
+        for a PyAMG-preconditioned solve (optional ``tat[amg]`` extra),
+        which keeps the iteration count essentially independent of mesh
+        size in 3D.  ``permc_spec`` applies only to the direct solver.
         """
         _validate_nonlinear_solver(nonlinear_solver)
         for condition in self.boundary_conditions:
@@ -2471,8 +2589,14 @@ class ConductionProblem:
                 "solve needs a constant source."
             )
 
+        solver_name, options = _validate_linear_solver_choice(
+            linear_solver, solver_options
+        )
+
         if self._needs_nonlinear():
-            method = self._resolve_nonlinear_method(nonlinear_solver)
+            method = self._resolve_nonlinear_method(
+                nonlinear_solver, solver_name
+            )
             result = self._nonlinear_steady(
                 self._steady_initial_temperature(),
                 tolerance=picard_tolerance,
@@ -2480,6 +2604,8 @@ class ConductionProblem:
                 method=method,
                 nonlinear_solver=nonlinear_solver,
                 permc_spec=permc_spec,
+                linear_solver=solver_name,
+                solver_options=options,
             )
             if not result.converged:
                 raise RuntimeError(
@@ -2490,7 +2616,10 @@ class ConductionProblem:
             return result.temperature
 
         return self._solve_steady_once(
-            np.zeros(self.cv.shape), permc_spec=permc_spec
+            np.zeros(self.cv.shape),
+            permc_spec=permc_spec,
+            linear_solver=solver_name,
+            solver_options=options,
         )
 
     def _steady_initial_temperature(self):

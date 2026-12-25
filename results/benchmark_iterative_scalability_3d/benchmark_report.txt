@@ -1,0 +1,314 @@
+3D transient cube iterative scalability benchmark
+================================================================
+
+Geometry: 0.1 m x 0.1 m x 0.1 m cube, all faces prescribed
+Material: k=15.0 W/(m K), rho=7800.0 kg/m^3, cp=500.0 J/(kg K)
+Thermal diffusivity: 3.84615385e-06 m^2/s
+Initial temperature: 300.0 K
+Boundary temperature: 400.0 K
+Time step: 10.0 s
+Final time: 300.0 s
+Number of time steps: 30
+
+Solver results
+----------------------------------------------------------------
+
+Mesh: 12 x 12 x 12
+Unknowns: 1728
+Solver: direct
+Status: success
+Assembly time: 0.002401 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 0.05008690399972693
+Total iterations: 0
+Mean iterations per step: 0.0
+Maximum relative residual: 8.743671829446415e-16
+RMSE: 0.5509288574055915 K
+Max absolute error: 1.5112862687427082 K
+Maximum difference from direct: nan K
+Error details: 
+
+Mesh: 12 x 12 x 12
+Unknowns: 1728
+Solver: cg
+Status: success
+Assembly time: 0.002401 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 0.023928852999688388
+Total iterations: 600
+Mean iterations per step: 20.0
+Maximum relative residual: 3.918684499529779e-09
+RMSE: 0.5509288577946769 K
+Max absolute error: 1.5112861474132728 K
+Maximum difference from direct: 3.1476321282752906e-06 K
+Error details: 
+
+Mesh: 12 x 12 x 12
+Unknowns: 1728
+Solver: cg_jacobi
+Status: success
+Assembly time: 0.002401 s
+Preconditioner setup time: 0.000129 s
+Transient elapsed time: 0.022227394999845274
+Total iterations: 540
+Mean iterations per step: 18.0
+Maximum relative residual: 9.383758467695297e-09
+RMSE: 0.5509290169585193 K
+Max absolute error: 1.511288759954823 K
+Maximum difference from direct: 7.573118409709423e-06 K
+Error details: 
+
+Mesh: 12 x 12 x 12
+Unknowns: 1728
+Solver: gmres_ilu
+Status: success
+Assembly time: 0.002401 s
+Preconditioner setup time: 0.014618 s
+Transient elapsed time: 0.09716392300015286
+Total iterations: 300
+Mean iterations per step: 10.0
+Maximum relative residual: 4.403545784342164e-09
+RMSE: 0.5509290460602028 K
+Max absolute error: 1.511289984577843 K
+Maximum difference from direct: 2.4974887310236227e-05 K
+Error details: 
+
+Mesh: 12 x 12 x 12
+Unknowns: 1728
+Solver: cg_amg
+Status: success
+Assembly time: 0.002401 s
+Preconditioner setup time: 0.039726 s
+Transient elapsed time: 0.07518418000017846
+Total iterations: 120
+Mean iterations per step: 4.0
+Maximum relative residual: 1.7867200872709595e-09
+RMSE: 0.5509301254793811 K
+Max absolute error: 1.5112926855352953 K
+Maximum difference from direct: 6.416792814434302e-06 K
+Error details: 
+
+Mesh: 24 x 24 x 24
+Unknowns: 13824
+Solver: direct
+Status: success
+Assembly time: 0.008077 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 2.0073559349998504
+Total iterations: 0
+Mean iterations per step: 0.0
+Maximum relative residual: 1.886245349210136e-15
+RMSE: 0.4939181667651915 K
+Max absolute error: 1.38244083292102 K
+Maximum difference from direct: nan K
+Error details: 
+
+Mesh: 24 x 24 x 24
+Unknowns: 13824
+Solver: cg
+Status: success
+Assembly time: 0.008077 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 0.20834076099981758
+Total iterations: 1170
+Mean iterations per step: 39.0
+Maximum relative residual: 9.229971421434953e-09
+RMSE: 0.493918168618009 K
+Max absolute error: 1.3824386909898863 K
+Maximum difference from direct: 8.554155328965862e-06 K
+Error details: 
+
+Mesh: 24 x 24 x 24
+Unknowns: 13824
+Solver: cg_jacobi
+Status: success
+Assembly time: 0.008077 s
+Preconditioner setup time: 0.000365 s
+Transient elapsed time: 0.2120612510002502
+Total iterations: 1110
+Mean iterations per step: 37.0
+Maximum relative residual: 9.860074521146362e-09
+RMSE: 0.49391819097539047 K
+Max absolute error: 1.3824379342378847 K
+Maximum difference from direct: 9.840344716849359e-06 K
+Error details: 
+
+Mesh: 24 x 24 x 24
+Unknowns: 13824
+Solver: gmres_ilu
+Status: success
+Assembly time: 0.008077 s
+Preconditioner setup time: 0.307953 s
+Transient elapsed time: 1.5943120570000247
+Total iterations: 600
+Mean iterations per step: 20.0
+Maximum relative residual: 2.924067988079116e-09
+RMSE: 0.493919039132088 K
+Max absolute error: 1.3824479556340066 K
+Maximum difference from direct: 2.2602638409807696e-05 K
+Error details: 
+
+Mesh: 24 x 24 x 24
+Unknowns: 13824
+Solver: cg_amg
+Status: success
+Assembly time: 0.008077 s
+Preconditioner setup time: 0.035755 s
+Transient elapsed time: 0.6403706069995678
+Total iterations: 150
+Mean iterations per step: 5.0
+Maximum relative residual: 3.5753000684757427e-09
+RMSE: 0.49391637727400045 K
+Max absolute error: 1.3824372263669034 K
+Maximum difference from direct: 9.237419760665944e-06 K
+Error details: 
+
+Mesh: 32 x 32 x 32
+Unknowns: 32768
+Solver: direct
+Status: success
+Assembly time: 0.013281 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 9.850387615000272
+Total iterations: 0
+Mean iterations per step: 0.0
+Maximum relative residual: 2.432197981010125e-15
+RMSE: 0.48568869478473975 K
+Max absolute error: 1.363383097343899 K
+Maximum difference from direct: nan K
+Error details: 
+
+Mesh: 32 x 32 x 32
+Unknowns: 32768
+Solver: cg
+Status: success
+Assembly time: 0.013281 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 0.5775816340001256
+Total iterations: 1560
+Mean iterations per step: 52.0
+Maximum relative residual: 9.086169903995407e-09
+RMSE: 0.48568869724263564 K
+Max absolute error: 1.3633833657961532 K
+Maximum difference from direct: 1.0715771566083276e-05 K
+Error details: 
+
+Mesh: 32 x 32 x 32
+Unknowns: 32768
+Solver: cg_jacobi
+Status: success
+Assembly time: 0.013281 s
+Preconditioner setup time: 0.000524 s
+Transient elapsed time: 0.5955417390000548
+Total iterations: 1500
+Mean iterations per step: 50.0
+Maximum relative residual: 9.816895043559855e-09
+RMSE: 0.4856887064331041 K
+Max absolute error: 1.363385832902793 K
+Maximum difference from direct: 1.1945939377255854e-05 K
+Error details: 
+
+Mesh: 32 x 32 x 32
+Unknowns: 32768
+Solver: gmres_ilu
+Status: success
+Assembly time: 0.013281 s
+Preconditioner setup time: 1.087607 s
+Transient elapsed time: 6.191117491000114
+Total iterations: 750
+Mean iterations per step: 25.0
+Maximum relative residual: 9.561144217043795e-09
+RMSE: 0.48568770512252885 K
+Max absolute error: 1.3633833993905 K
+Maximum difference from direct: 7.480198036091679e-05 K
+Error details: 
+
+Mesh: 32 x 32 x 32
+Unknowns: 32768
+Solver: cg_amg
+Status: success
+Assembly time: 0.013281 s
+Preconditioner setup time: 0.114561 s
+Transient elapsed time: 1.8024727899996833
+Total iterations: 180
+Mean iterations per step: 6.0
+Maximum relative residual: 3.176271508379601e-10
+RMSE: 0.4856888956162567 K
+Max absolute error: 1.363383412784458 K
+Maximum difference from direct: 9.104484206545749e-07 K
+Error details: 
+
+Mesh: 40 x 40 x 40
+Unknowns: 64000
+Solver: direct
+Status: success
+Assembly time: 0.024686 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 13.977534575999925
+Total iterations: 0
+Mean iterations per step: 0.0
+Maximum relative residual: 3.214847587643008e-15
+RMSE: 0.481886866492755 K
+Max absolute error: 1.3545391013632866 K
+Maximum difference from direct: nan K
+Error details: 
+
+Mesh: 40 x 40 x 40
+Unknowns: 64000
+Solver: cg
+Status: success
+Assembly time: 0.024686 s
+Preconditioner setup time: 0.000000 s
+Transient elapsed time: 1.4120187739999892
+Total iterations: 1950
+Mean iterations per step: 65.0
+Maximum relative residual: 7.937064593655456e-09
+RMSE: 0.4818868692139892 K
+Max absolute error: 1.3545362752604433 K
+Maximum difference from direct: 1.0344082227220497e-05 K
+Error details: 
+
+Mesh: 40 x 40 x 40
+Unknowns: 64000
+Solver: cg_jacobi
+Status: success
+Assembly time: 0.024686 s
+Preconditioner setup time: 0.000886 s
+Transient elapsed time: 1.3945419010001388
+Total iterations: 1890
+Mean iterations per step: 63.0
+Maximum relative residual: 8.396489342138316e-09
+RMSE: 0.4818868736655268 K
+Max absolute error: 1.3545350100891937 K
+Maximum difference from direct: 1.0645943291365256e-05 K
+Error details: 
+
+Mesh: 40 x 40 x 40
+Unknowns: 64000
+Solver: gmres_ilu
+Status: success
+Assembly time: 0.024686 s
+Preconditioner setup time: 3.353404 s
+Transient elapsed time: 15.727840797999761
+Total iterations: 1047
+Mean iterations per step: 34.9
+Maximum relative residual: 9.94975731840616e-09
+RMSE: 0.48188400486519056 K
+Max absolute error: 1.3545221698196883 K
+Maximum difference from direct: 2.7107403354875714e-05 K
+Error details: 
+
+Mesh: 40 x 40 x 40
+Unknowns: 64000
+Solver: cg_amg
+Status: success
+Assembly time: 0.024686 s
+Preconditioner setup time: 0.139911 s
+Transient elapsed time: 3.416995987000064
+Total iterations: 180
+Mean iterations per step: 6.0
+Maximum relative residual: 1.0777857568293683e-09
+RMSE: 0.4818873922424756 K
+Max absolute error: 1.3545402901666534 K
+Maximum difference from direct: 2.5147442102024797e-06 K
+Error details: 

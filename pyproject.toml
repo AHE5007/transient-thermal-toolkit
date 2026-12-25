@@ -23,6 +23,9 @@ dependencies = [
 visualization = [
     "matplotlib>=3.10.9",
 ]
+amg = [
+    "pyamg>=5.0",
+]
 
 [dependency-groups]
 dev = [

@@ -132,8 +132,8 @@ coefficients change from step to step.
 - Theta scheme: backward Euler (default), Crank-Nicolson and forward Euler.
   The multi-step driver factorises the matrix once and reuses the factors.
 - Sparse direct solver (SuperLU) with an optional condition-number estimate,
-  and SciPy CG, MINRES, GMRES and BiCGSTAB wrappers with Jacobi and ILU
-  preconditioners.
+  and SciPy CG, MINRES, GMRES and BiCGSTAB wrappers with Jacobi, ILU and
+  (optional PyAMG, `tat[amg]`) AMG preconditioners.
 - Boundary condition objects (Dirichlet, convection, flux, insulated and a
   linearised radiation surface ``eps sigma (T_inf^4 - T_s^4)``); boundary
   values may be scalars, face arrays, or callables ``f(t)``.  Material
@@ -240,8 +240,11 @@ over separate `ConductionProblem` objects (threads do not help; processes
 do). 3-D cost is a direct-solver fill-in limit, not a Python limit: a 40^3
 mesh needs about 1.2 GB and 75 s to factorise with SuperLU. The default
 ordering for a 3-D mesh is `MMD_AT_PLUS_A`, which roughly halves that fill
-relative to COLAMD; an AMG-preconditioned Krylov path is the standard next
-step.
+relative to COLAMD. For large 3-D systems an AMG-preconditioned Krylov path
+is available via the optional PyAMG extra (`pip install tat[amg]`, then
+`linear_solver="cg"`, `solver_options={"preconditioner": "amg"}`): its
+iteration count is essentially mesh-independent (see
+`examples/benchmark_iterative_scalability_3d.py` and VERIFICATION.md §6.6).
 
 ## Scope
 
@@ -257,7 +260,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 571 tests passed, 1 skipped
+uv run pytest -q                    # 603 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

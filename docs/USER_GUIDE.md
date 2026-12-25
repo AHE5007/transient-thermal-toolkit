@@ -1465,6 +1465,12 @@ counts and solutions):
 - CG+Jacobi barely helps CG on these problems (the conduction matrix is
   already well conditioned per cell; the missing ingredient is the global
   low-frequency mode).
+- In 3-D the picture flips: beyond ~20^3 cells the direct factorisation's
+  fill-in dominates everything, and CG+AMG (optional `tat[amg]` extra,
+  `solver_options={"preconditioner": "amg"}`) is the scalable choice - its
+  iteration count stays at ~4-6 per step from 12^3 to 40^3 cells while
+  unpreconditioned CG grows from 20 to 65. See
+  `examples/benchmark_iterative_scalability_3d.py` and VERIFICATION.md §6.6.
 
 ### 11.4 SuperLU ordering: `permc_spec`
 
@@ -2232,9 +2238,10 @@ Supported:
 - Dirichlet, Robin (convection and linearised radiation), Neumann,
   insulated; time-dependent scalar/array values;
 - backward Euler, Crank-Nicolson, forward Euler; adaptive stepping;
-- temperature-dependent `k(T)` via Picard; `density` and `specific_heat`
-  constant over a run;
-- sparse direct (SuperLU) and Krylov (CG/MINRES/GMRES/BiCGSTAB) solvers;
+- temperature-dependent `k(T)` and `cp(T)` (enthalpy form) via
+  Picard-primed Newton; `density` constant over a run;
+- sparse direct (SuperLU) and Krylov (CG/MINRES/GMRES/BiCGSTAB) solvers,
+  with Jacobi/ILU and optional PyAMG (`tat[amg]`) preconditioning;
 - grid-convergence analysis (`tat.gci`) and visualisation helpers.
 
 Explicitly out of scope (documented in `VERIFICATION.md §7` and
@@ -2247,14 +2254,14 @@ Explicitly out of scope (documented in `VERIFICATION.md §7` and
 - multi-domain coupling and view-factor / enclosure radiation;
 - MPI / GPU parallelism (process-level parallelism works for independent
   cases);
-- a Newton Jacobian for the nonlinear problem (Picard only);
-- temperature-dependent heat capacity;
 - a manufactured-solution test for spatially varying sources.
 
 3-D cost is a direct-solver fill-in limit: 40³ cells needs about 1.2 GB and
 ~75 s to factorise with SuperLU (the default 3-D ordering roughly halves that
-against COLAMD). An AMG-preconditioned Krylov path is the standard next step
-and is named as such in the README.
+against COLAMD). An AMG-preconditioned Krylov path is available with the
+optional PyAMG extra (`tat[amg]`): `linear_solver="cg"` with
+`solver_options={"preconditioner": "amg"}` keeps iteration counts
+mesh-independent in 3-D (VERIFICATION.md §6.6).
 
 ---
 

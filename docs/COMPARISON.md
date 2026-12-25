@@ -49,8 +49,8 @@ entries describe conduction-relevant capability, not overall worth.
 |---|---|---|---|---|---|---|
 | Nonlinear solve (conduction) | ◐ Picard-primed Newton, analytic Jacobian (k(T), cp(T), radiation); Picard fallback | ◐ sweep+relaxation outer loop; coupled equations | ◐ segregated corrector loops | ● SNES Newton, UFL-automatic Jacobians | ● Newton–Krylov (PJFNK), AD Jacobians | ● full Newton, adaptive linearization |
 | Direct sparse solver | ● SuperLU (default) | ● SciPy LU | ◐ UMFPACK option; iterative by design | ● PETSc LU (MUMPS/SUperLU_DIST) | ● PETSc direct (LU/MUMPS) | ● MUMPS/PARDISO |
-| Krylov + preconditioning | ● CG/MINRES/GMRES/BiCGSTAB, Jacobi/ILU | ● CG/GMRES (SciPy/PETSc/Trilinos) | ● PCG/PBiCGStab, DILU/GAMG | ● PETSc Krylov suite | ● PETSc Krylov suite | ● iterative solvers + preconditioners |
-| AMG / multigrid | ○ | ● PyAMG option | ● GAMG | ● Hypre via PETSc | ● Hypre via PETSc | ● multigrid/AMG preconditioners |
+| Krylov + preconditioning | ● CG/MINRES/GMRES/BiCGSTAB, Jacobi/ILU/AMG | ● CG/GMRES (SciPy/PETSc/Trilinos) | ● PCG/PBiCGStab, DILU/GAMG | ● PETSc Krylov suite | ● PETSc Krylov suite | ● iterative solvers + preconditioners |
+| AMG / multigrid | ◐ PyAMG option (`tat[amg]`); smoothed aggregation V-cycle, mesh-independent iterations | ● PyAMG option | ● GAMG | ● Hypre via PETSc | ● Hypre via PETSc | ● multigrid/AMG preconditioners |
 | Parallel execution | ○ single process (g) | ● MPI via PETSc/Trilinos (most meshes) | ● MPI-native | ● MPI-distributed | ● MPI-native, HPC-proven | ● MPI/cluster (HPC licences) |
 | Flow / advection / multiphysics | ○ conduction only | ◐ advection–diffusion–reaction terms; flow user-built | ● full CFD + conjugate heat transfer | ● coupled variational multiphysics | ● flagship coupled applications | ● broadest multiphysics breadth |
 | Moving / deforming mesh | ○ | ◐ level-set components (specialist) | ● dynamic mesh (ALE, overset) | ◐ ALE possible; adaptation partial | ◐ framework/application-level | ● moving mesh (ALE) |
@@ -74,9 +74,11 @@ Notes:
   used in applications; there is no turnkey Stefan feature in the base
   HeatConduction module.
 - (g) Single process; independent cases parallelise trivially over
-  processes. 3D size is bounded by SuperLU fill-in (≈40³ cells ≈
-  1.2 GB / 75 s here); an AMG-preconditioned Krylov path is the
-  documented next step. One boundary condition per face is enforced
+  processes. 3D direct solves are bounded by SuperLU fill-in (≈40³
+  cells ≈ 1.2 GB / 75 s here); the optional PyAMG path (`tat[amg]`)
+  removes that limit with mesh-independent iteration counts, though
+  at ≤40³ the transient storage diagonal still makes plain CG the
+  fastest wall-clock option. One boundary condition per face is enforced
   by the assembly, so e.g. convection and radiation cannot be
   combined on the same face.
 - (h) FiPy is developed at NIST and distributed under a BSD licence.
