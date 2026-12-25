@@ -209,3 +209,28 @@ old sum/nnz signature could silently reuse a stale factor), and a factor
 cache that survives the floating-point noise in `np.linspace` step sizes
 (281 -> 1 factorisations for 500 steps of a constant operator, 1.76 s ->
 0.56 s on a 40x40 mesh).
+
+
+## 9. 0.3.2 efficiency and consistency improvements
+
+The remaining efficiency findings of the source-code review were
+implemented. None of them changes a computed solution; where a diagnostic
+default changed it is listed explicitly. Measured on the development
+machine (Python 3.11, NumPy 2.4, SciPy 1.17):
+
+| Finding | Before | After | Notes |
+|---|---|---|---|
+| #9 iterative multi-step driver re-assembled the operator every step | 50 full assemblies for a 50-step CG run (60x60); 0.100 s | 1 assembly; 0.023 s | bit-identical temperatures; 4.3x |
+| #9 Picard path of solve() re-entered `solve_transient_conduction_steps(n_steps=1)` per sweep | 463 driver entries for a 100-step k(T) run | 0 | bit-identical temperatures; guard and error messages preserved |
+| #10 adaptive stepper factorised backward Euler inside every Picard sweep | 10818 splu calls, 21.7 s (nonlinear run, 1381 steps) | 6794 calls, 14.1 s | final temperature moves within the Picard tolerance (~4e-12 K here); same accepted steps in the measured run |
+| #10 adaptive linear branch assembled twice per trial with constant data | ~1470 assemblies, 1.31 s (734 steps) | 1 assembly, 0.47 s | bit-identical results; 2.8x |
+| #11 iterative-solver callback doubled the SpMV count | CG on 400x400: 2317 matvecs, 2.67 s | 1159 matvecs, 1.67 s | same solution and iteration count; raw SciPy CG uses 1158 |
+| #12b explicit-stability guard assembled the sparse system for its diagonal | 2 assemblies per theta < 0.5 run | 1 | identical guard message and limit |
+| #12c `advance()` computed the direct residual unconditionally | finite residual arrays, one extra SpMV per step | NaN by default, `check_residuals=True` restores it | temperatures bit-identical either way; the iterative path reports the true residual as before |
+| #12a cell index array rebuilt in every assembly call | rebuilt per call | cached on `ControlVolume` | no measurable timing change at 30^3 (cleanliness) |
+
+Default-behaviour change: `advance()` with the direct solver now returns
+NaN `residual_norms` / `relative_residuals` unless `check_residuals=True`,
+matching the documented policy of `solve()`
+(`solve_transient_conduction_steps`).  Callers that read the residual
+arrays after `advance()` must pass `check_residuals=True`.
