@@ -113,3 +113,57 @@ def test_spherical_radial_heat_rate_matches_analytical_solution():
     expected = k * delta_omega * (t_inner - t_outer) / (1.0 / 1.0 - 1.0 / 3.0)
 
     np.testing.assert_allclose(rate, expected, rtol=1e-12)
+
+
+def test_axisymmetric_radial_conductance_is_logarithmic():
+    from tat.mesh.structured import AxisymmetricMesh
+
+    mesh = AxisymmetricMesh(bounds=((1.0, 3.0), (0.0, 2.0)), cells=(2, 4))
+    cv = ControlVolume(mesh)
+
+    conductance = internal_face_conductance(cv, conductivity=10.0, axis=0)
+
+    rf, rp, rn = 2.0, 1.5, 2.5
+    dz = 0.5  # four cells over [0, 2] in z, per radian
+
+    resistance = (np.log(rf / rp) + np.log(rn / rf)) / (10.0 * dz)
+
+    np.testing.assert_allclose(conductance, np.full((1, 4), 1.0 / resistance))
+
+
+def test_axisymmetric_radial_conductance_variable_k():
+    from tat.mesh.structured import AxisymmetricMesh
+
+    mesh = AxisymmetricMesh(bounds=((1.0, 3.0), (0.0, 1.0)), cells=(2, 2))
+    cv = ControlVolume(mesh)
+
+    k = np.empty(mesh.shape)
+    k[0, :] = 10.0
+    k[1, :] = 20.0
+
+    conductance = internal_face_conductance(cv, k, axis=0)
+
+    rf, rp, rn = 2.0, 1.5, 2.5
+    dz = 0.5
+
+    resistance = np.log(rf / rp) / (10.0 * dz) + np.log(rn / rf) / (20.0 * dz)
+
+    np.testing.assert_allclose(conductance, np.full((1, 2), 1.0 / resistance))
+
+
+def test_axisymmetric_radial_boundary_conductance_is_logarithmic():
+    from tat.fvm.face_flux import boundary_face_conductance
+    from tat.mesh.structured import AxisymmetricMesh
+
+    mesh = AxisymmetricMesh(bounds=((1.0, 3.0), (0.0, 1.0)), cells=(2, 1))
+    cv = ControlVolume(mesh)
+
+    conductance = boundary_face_conductance(cv, 10.0, axis=0, side="lower")
+
+    r_face = 1.0
+    r_center = 1.5
+    dz = 1.0
+
+    expected = 10.0 * dz / (r_face * abs(np.log(r_face / r_center)))
+
+    np.testing.assert_allclose(conductance, [expected])

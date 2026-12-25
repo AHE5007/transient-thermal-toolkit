@@ -20,6 +20,7 @@ from tat.mesh import (
     SphericalMesh,
 )
 from tat.models import ConductionProblem
+from tat.properties import CallableProperty
 
 
 def graded_faces(lower, upper, n, ratio=1.5):
@@ -273,3 +274,96 @@ def test_graded_transient_slab_converges_at_second_order():
 
     orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
     assert np.mean(orders) > 1.9, (errors, orders)
+
+
+def test_graded_conductance_uses_the_exact_face_to_centre_distances():
+    # The two-point resistance splits the centre-to-centre distance at the
+    # face, not in the middle.  With k_p != k_n the distinction matters.
+    faces = np.array([0.0, 0.1, 0.3, 0.7, 1.0])
+    mesh = CartesianMesh(bounds=((0.0, 1.0),), cells=(4,), face_positions=(faces,))
+    cv = ControlVolume(mesh)
+
+    k = np.array([1.0, 2.0, 4.0, 8.0])
+    conductance = internal_face_conductance(cv, k, 0)
+
+    centers = mesh.cell_centers[0]
+    expected = 1.0 / (
+        (faces[1:-1] - centers[:-1]) / k[:-1]
+        + (centers[1:] - faces[1:-1]) / k[1:]
+    )
+
+    np.testing.assert_allclose(conductance, expected)
+
+
+def test_graded_interface_problem_is_exact():
+    # Steady slab, discontinuous conductivity aligned with a face, graded
+    # mesh on both sides.  The exact solution is piecewise linear and the
+    # two-point discretisation must reproduce it to machine precision.
+    n = 40
+    left = graded_faces(0.0, 0.5, n // 2)
+    right = graded_faces(0.5, 1.0, n // 2)
+    faces = np.concatenate([left[:-1], right])
+    assert np.isclose(faces[n // 2], 0.5)
+
+    mesh = CartesianMesh(bounds=((0.0, 1.0),), cells=(n,), face_positions=(faces,))
+    cv = ControlVolume(mesh)
+    x = mesh.cell_centers[0]
+
+    problem = ConductionProblem(
+        cv,
+        conductivity=np.where(x < 0.5, 1.0, 10.0),
+        density=1.0,
+        specific_heat=1.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    temperature = problem.solve_steady()
+
+    flux = 100.0 / (0.5 / 1.0 + 0.5 / 10.0)
+    exact = np.where(x < 0.5, 400.0 - flux * x, 300.0 + flux * (1.0 - x) / 10.0)
+
+    np.testing.assert_allclose(temperature, exact, atol=1e-9)
+
+
+def test_graded_mesh_with_k_of_t_keeps_the_exact_steady_flux():
+    # On a graded mesh with k(T) the conductivity differs across every
+    # internal face, so this pins the exact two-point weighting for a
+    # nonlinear problem as well.
+    length = 0.1
+    faces = graded_faces(0.0, length, 20, ratio=2.0)
+    mesh = CartesianMesh(
+        bounds=((0.0, length),), cells=(20,), face_positions=(faces,)
+    )
+    cv = ControlVolume(mesh)
+
+    def k(t):
+        return 15.0 + 0.5 * (t - 300.0)
+
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(k),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    temperature = problem.solve_steady()
+    centers = mesh.cell_centers[0]
+
+    # The face flux is computed from the exact per-side distances; with the
+    # correct conductances it must equal the analytic (1/L) * integral k dT.
+    faces_x = mesh.face_coordinates[0]
+    d_pf = faces_x[1:-1] - centers[:-1]
+    d_fn = centers[1:] - faces_x[1:-1]
+    flux = (temperature[:-1] - temperature[1:]) / (
+        d_pf / k(temperature[:-1]) + d_fn / k(temperature[1:])
+    )
+    exact_flux = (15.0 * 100.0 + 0.25 * 100.0**2) / length
+
+    np.testing.assert_allclose(flux, exact_flux, rtol=1e-8)

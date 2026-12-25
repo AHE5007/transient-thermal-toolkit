@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.0 · Python ≥ 3.10 · MIT licence
+Version 0.3.1 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -37,6 +37,39 @@ Reading order:
 | copy a complete worked recipe | §18 |
 | decode an error message | §19 |
 | know what the package is *not* | §20 |
+
+### 0.1 What changed in 0.3.1
+
+A source-code review corrected four discretisation defects that changed
+computed results; existing runs near the affected cases will move by the
+amounts documented in `VERIFICATION.md §8`. In short:
+
+- the radial face areas of `AxisymmetricMesh` were missing the axial cell
+  width (`r_f` instead of `r_f dz` per radian), so axisymmetric problems
+  with genuine r–z coupling were wrong and did not converge; the radial
+  direction now also uses the coordinate-integrated (logarithmic)
+  resistance, so the steady radial profile is exact;
+- the two-point conductance split the cell-centre distance halfway instead
+  of at the face position, which was wrong on graded meshes whenever the
+  conductivity differs between neighbouring cells (including every `k(T)`
+  problem on a graded mesh); it now uses the actual face-to-centre
+  distances and is exact there;
+- the theta scheme in `advance()` was only first order for time-dependent
+  boundary data with `theta=0.5`; it now weights the operator and source
+  between both ends of each interval and is second order in the linear and
+  the Picard path (constant-data results are unchanged);
+- the radiation linearisation used the adjacent cell-centre temperature
+  instead of the true face temperature; `h_rad` is now evaluated at the
+  face temperature obtained from the local conduction–radiation balance,
+  so the converged solution satisfies the exact discrete boundary balance.
+
+`advance()` additionally gained the explicit-stability guard for
+`theta < 0.5`, exact operator comparison before reusing an LU factor, and a
+factor cache that survives the floating-point noise in `np.linspace` step
+sizes; it accepts `picard_tolerance` and `picard_max_iterations` like the
+other drivers. `solve()` now rejects a callable `volumetric_heat_generation`
+with a clear error (use `advance()` for time-dependent sources) and honours
+`t0` on the nonlinear path.
 
 ---
 
@@ -106,7 +139,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.0
+print(tat.__version__)                     # 0.3.1
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -123,7 +156,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.0` followed by a temperature range that has relaxed
+Expected output: `0.3.1` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 
@@ -255,7 +288,9 @@ problem = ConductionProblem(
 ```
 
 `volumetric_heat_generation` defaults to `0.0`; scalar, cell-shaped array,
-or a callable `q(cv, t)` are all accepted.
+or a callable `q(cv, t)` are all accepted. A callable needs a driver that
+evaluates time — `advance()` or `advance_adaptive()` — and is rejected by
+`solve()`, which needs constant data.
 
 ### 3.5 Solve and inspect
 
@@ -376,8 +411,12 @@ print(graded.cell_centers[0])          # midpoints of those widths
 
 `face_positions` must be a monotone sequence from the lower to the upper
 bound; `cells` still says how many cells there are. Geometry (volumes, face
-areas, face distances) and every conductance are derived from
-`diff(faces)`, so a graded mesh is exact, not an approximation.
+areas, face distances) and every conductance are derived from the face
+coordinates and cell centres, so a graded mesh is exact, not an
+approximation. In particular the two-point resistance of an internal face
+splits the distance between the two cell centres at the actual face position
+rather than in the middle, which keeps the scheme exact on graded meshes even
+when the conductivity jumps from one cell to the next.
 
 A useful helper for a mildly stretched mesh (first cell `ratio` times wider
 than the last) is in the test suite at `tests/test_graded_mesh.py`; copy the
@@ -440,14 +479,16 @@ print(sphere.shape, sphere.periodic_axes)      # (8,12,16) (False, False, True)
 When the solution does not depend on θ, the problem reduces to a 2-D (r, z)
 field. `AxisymmetricMesh` exposes exactly that, so the solver sees shape
 `(nr, nz)` with r on axis 0 and z on axis 1, and the per-radian geometry is
-integrated analytically.
+integrated analytically. The radial conductances use the same
+coordinate-integrated (logarithmic) resistance as the cylindrical mesh, so a
+radial temperature profile is reproduced exactly on any radial grading.
 
 ```python
 from tat.mesh import AxisymmetricMesh
 
 ax = AxisymmetricMesh(bounds=((0.01, 0.05), (0.0, 0.2)), cells=(20, 10))
 print(ax.shape)                            # (20, 10)
-print(ax.cell_volumes.sum())               # ≈ π (0.05² − 0.01²) × 0.2
+print(ax.cell_volumes.sum())               # per radian: 0.5 (0.05² − 0.01²) × 0.2
 ```
 
 Axisymmetric cases are the cheapest realistic geometry the toolkit has: one
@@ -669,21 +710,25 @@ Radiation(0, "upper", 0.8, 300.0)
 Radiation(0, "upper", emissivity=lambda t: 0.8, ambient_temperature=300.0)
 ```
 
-The net flux εσ(T_inf⁴ − T_s⁴) is linearised about the current surface
-temperature `T_s` on every Picard sweep:
+The net flux εσ(T_inf⁴ − T_face⁴) is linearised about the true face
+temperature `T_face` on every Picard sweep:
 
 ```
-h_rad = ε σ (T_inf² + T_s²)(T_inf + T_s)
+h_rad = ε σ (T_inf² + T_face²)(T_inf + T_face)
 ```
 
 and enters as `h_rad A` in series with the conduction resistance, exactly
-like `Convection`. At convergence the linearised flux reproduces the
-nonlinear one to tolerance.
+like `Convection`. Before every assembly the local surface balance
+`G_c (T_cell − T_face) = ε σ (T_face⁴ − T_inf⁴)` is solved for `T_face`
+(a few vectorised Newton iterations) from the adjacent cell temperature,
+so at convergence the linearised flux reproduces the nonlinear one exactly
+— the radiating surface is treated at the face, not at the cell centre.
 
 `emissivity` must be in [0, 1]; the constructor validates it. The object
-accepts an optional `surface_temperature` dict on `assemble_boundary_inputs`,
-but the `ConductionProblem` drivers feed it automatically from the Picard
-iterate — you never pass it yourself in the normal API.
+accepts an optional `surface_temperature` dict on `assemble_boundary_inputs`
+(the temperature of the cell adjacent to the face), but the
+`ConductionProblem` drivers feed it automatically from the Picard iterate —
+you never pass it yourself in the normal API.
 
 A complete radiation-cooled plate (§9.4) shows the full picture.
 
@@ -793,7 +838,8 @@ the CN sweet spot.
 
 For `theta < 0.5`, the step is checked against the explicit stability limit;
 a too-large step is **rejected** with a message naming the permitted `dt`.
-You can never silently diverge:
+This guard is active in `solve()` and in `advance()` alike — you can never
+silently diverge:
 
 ```python
 try:
@@ -829,14 +875,19 @@ Properties of `advance`:
 
 - `times` must be strictly increasing with at least two entries; the step
   size may vary from step to step.
-- Boundary values and the source are evaluated **at the end of each interval**
-  (the backward-Euler convention). A `PrescribedTemperature` therefore sees
-  the value at `t = times[k+1]` for the step from k to k+1.
+- Boundary values and the source are evaluated at **both ends of each
+  interval** and weighted by the theta scheme, so `theta=0.5` keeps its
+  second-order accuracy when the data vary in time. With `theta=1.0`
+  (backward Euler) they enter at `t = times[k+1]`, the end of the interval;
+  the operator and source of the old level are carried over from the
+  previous step, so each step needs exactly one new assembly.
 - The LU factor is reused as long as the *operator* is unchanged — a
   time-dependent ambient temperature or heat flux keeps the same factor, and
   a time-dependent Dirichlet value does too. Only a changing conductance set
   (a time-dependent `h`, a time-dependent k, a recovering mesh) triggers a
-  refactor.
+  refactor. The operator is compared exactly, and step sizes that differ
+  from the previous one only by floating-point noise (as `np.linspace`
+  produces) also keep the factor.
 - `volumetric_heat_generation` may be `q(cv, t)` and is re-evaluated at each
   step.
 
@@ -1775,7 +1826,8 @@ ConductionProblem(cv, conductivity, density, specific_heat,
 
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver="direct",
-         solver_options=None, permc_spec=None)
+         solver_options=None, permc_spec=None, picard_tolerance=1e-8,
+         picard_max_iterations=100)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,
