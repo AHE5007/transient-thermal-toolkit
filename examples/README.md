@@ -78,6 +78,46 @@ Geometry, material, mesh resolution, Biot numbers, and output times are
 configurable near the top of the script.
 
 
+## Experimental validation — cooling mortar spheres
+
+`mortar_sphere_validation.py` reproduces a published measurement
+rather than an analytical reference: the core-temperature histories
+recorded during cooling of two 69 mm lime-mortar spheres (TS_OF and
+HS3) by Sammaritano et al. (*J. Phys.: Conf. Ser.* 3302, 012012
+(2026); see VERIFICATION.md §6.4). The specimens were equilibrated at
+60 °C in a turbulent-flow oven and cooled while a Class 1 type-K
+thermocouple at the centre recorded the transient.
+
+The spherical finite-volume solver is run with the published
+geometry and properties unchanged (densities from specimen mass,
+cp = 1000 J/(kg K) per EN ISO 10456, conductivities from the authors'
+inverse fits). The cooling-air history is not tabulated in the paper,
+so it is represented by a convection condition whose coefficient,
+ambient temperature and start offset were identified by least squares
+(method and values: VERIFICATION.md §6.4).
+
+Run from the repository root:
+
+```bash
+PYTHONPATH=src MPLBACKEND=Agg python examples/mortar_sphere_validation.py
+```
+
+(or `uv run --extra visualization python examples/mortar_sphere_validation.py`
+with an editable install.) The script takes a few seconds.
+
+The example creates the following under `results/mortar_sphere_validation/`:
+
+- `mortar_sphere_validation.png` — temperature histories and residuals for both specimens
+- `validation_report.txt` — setup, identified boundary quantities, error metrics, timing
+- `mortar_sphere_data.npz` — sampled simulation, experiment and authors' curves
+
+Both specimens are reproduced well within the ±1.5 °C thermocouple
+tolerance (RMSE 0.10 °C for TS_OF, 0.47 °C for HS3, over a 33 K
+transient), and refinement changes the sampled core temperatures by
+less than 0.01 °C, so the residuals are measurement/rounding error,
+not discretisation error.
+
+
 ## Iterative linear solvers
 
 The linear-system layer uses SciPy's sparse iterative solvers; the toolkit

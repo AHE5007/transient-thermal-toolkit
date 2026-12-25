@@ -205,6 +205,69 @@ conductivity, convection and radiation on uniform, graded and curved meshes.
 Run them with
 `PYTHONPATH=src python -m pytest tests/verification/test_manufactured_solutions.py -q`.
 
+### 6.4 Experimental validation: cooling mortar spheres
+
+Exact-solution verification cannot expose a modelling error shared by
+the solver and its reference solution.  `examples/mortar_sphere_validation.py`
+therefore reproduces a published measurement: the cooling-phase core
+temperatures of two spherical lime-mortar specimens (diameter 69 mm)
+measured by Sammaritano et al. (*J. Phys.: Conf. Ser.* 3302, 012012
+(2026), doi:10.1088/1742-6596/3302/1/012012).  The specimens were
+equilibrated at 60 degC in a turbulent-flow oven and then cooled; the
+centre temperature was recorded with a shielded Class 1 type-K
+thermocouple (tolerance +/-1.5 degC).  The comparison uses the
+core-temperature histories tabulated in Figure 3.1 of the paper
+(specimens TS_OF, an organic-fibre mortar, and HS3, a bio-aggregate
+mortar).
+
+Geometry and material properties are taken from the paper unchanged:
+radius 34.5 mm; densities 1650 kg/m3 (TS_OF) and 1480 kg/m3 (HS3) from
+specimen mass (their Table 3.1); cp = 1000 J/(kg K), the EN ISO 10456
+value the authors adopt; conductivities k = 0.5359 +/- 0.0008 W/(m K)
+(TS_OF) and 0.7534 +/- 0.0015 W/(m K) (HS3) from the authors'
+constant-k inverse fits (their Table 3.2).  The initial condition is
+uniform at the first measured core temperature, the 60 degC plateau.
+
+The paper does not tabulate the cooling-air history (its own fits
+impose the measured surface temperature), so the cooling is modelled
+with a convection condition (h, T_inf) and a start offset t_off
+between the onset of cooling and the first published logger time.
+These boundary quantities were identified by nonlinear least squares
+against the published core temperatures, holding every material
+property at its published value:
+
+| Specimen | h [W/(m2 K)] | Bi | T_inf [degC] | t_off [s] |
+|---|---|---|---|---|
+| TS_OF | 40.4 | 2.60 | 27.5 | 140 |
+| HS3 | 18.1 | 0.83 | 16.8 | 22 |
+
+Results at production resolution (80 radial cells, Crank-Nicolson
+with Rannacher startup; the refined rerun at 160 cells with dt/2
+changes the sampled core temperatures by < 0.01 degC):
+
+| Specimen | RMSE vs experiment [degC] | max error [degC] | RMSE vs authors' Fourier curve [degC] |
+|---|---|---|---|
+| TS_OF | 0.10 | 0.18 | 0.15 |
+| HS3 | 0.47 | 0.78 | 0.47 |
+
+Both specimens agree with the measurements to well within the
++/-1.5 degC sensor tolerance over a 33 K transient, with unstructured
+residuals.  Scope: the conductivities originate from the authors'
+inverse fit of the same experiment, so this case validates the
+transient-conduction implementation against measurement (an
+independent finite-volume discretisation against the authors'
+finite-difference inverse analysis), not the property values
+themselves; an independent-property validation would require
+separately measured k, rho, cp (the authors plan guarded-hot-plate
+cross-checks).  The published Figure 3.1 values are rounded to
+0.1-0.5 degC, which accounts for much of the HS3 residual; the
+identified h is an effective coefficient that also absorbs radiative
+exchange (the library currently allows one boundary condition per
+face).  Run it with
+`PYTHONPATH=src MPLBACKEND=Agg python examples/mortar_sphere_validation.py`;
+`tests/verification/test_experimental_validation.py` guards the
+reproduction at coarse resolution.
+
 ## 7. What is not covered
 
 - No enthalpy-form (``cp(T)``) nonlinear solve and no Newton Jacobian.
