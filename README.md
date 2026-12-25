@@ -192,6 +192,42 @@ the published cooling curves of two mortar spheres to within
 0.10/0.47 degC RMSE. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
+## How to cite
+
+If you use the toolkit in your research, please cite the archived
+software release. Metadata live in the repository-root `CITATION.cff`
+(rendered by GitHub as a "Cite this repository" button once merged to
+the default branch); the intended form is:
+
+> Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
+> (Version 0.3.2) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+
+```bibtex
+@software{ekrami2026tat,
+  author    = {Ekrami, Amir H.},
+  title     = {{Transient Thermal Analysis Toolkit (tat)}},
+  version   = {0.3.2},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
+  url       = {https://github.com/AHE5007/transient-thermal-toolkit}
+}
+```
+
+### Archiving releases on Zenodo (maintainers)
+
+1. Create a free account at [zenodo.org](https://zenodo.org) and sign
+   in with GitHub.
+2. In Zenodo, open the **GitHub** page (user menu) and switch on the
+   webhook for `AHE5007/transient-thermal-toolkit`. Release metadata
+   are taken from `.zenodo.json` in the repository root.
+3. Publish a GitHub release (tag, e.g. `v0.3.3`): Zenodo archives the
+   source automatically and mints a version DOI for that release plus
+   an all-versions concept DOI.
+4. Paste the concept DOI into the `identifiers` field of
+   `CITATION.cff` (template included as a comment) and into the
+   citation block above, then commit.
+
 ## Performance notes
 
 Every solve is single-threaded: SuperLU is not threaded and sparse
