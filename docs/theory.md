@@ -43,14 +43,18 @@ prescribed heat flux, which enters the right-hand side as q A_f.
 
 The semi-discrete system is written C dT/dt + K T = b, where K is the
 steady conduction operator and b holds the sources and boundary data.
-A theta scheme weights K between the old and the new time level:
+A theta scheme weights both between the old and the new time level:
 
-    (C/dt + theta K) T_new = C/dt T_old - (1 - theta) K T_old + b
+    (C/dt + theta K_new) T_new
+        = C/dt T_old - (1 - theta) K_old T_old + theta b_new + (1 - theta) b_old
 
-- theta = 1 is backward Euler: first order, unconditionally stable.
-- theta = 0.5 is Crank-Nicolson: second order, unconditionally stable, but
+- theta = 1 is backward Euler: first order, unconditionally stable; the
+  data enter at the end of the interval.
+- theta = 0.5 is Crank-Nicolson: second order — including when the
+  boundary data or the source vary in time — unconditionally stable, but
   it can oscillate when a boundary temperature jumps abruptly.
-- theta = 0 is forward Euler: explicit and conditionally stable.
+- theta = 0 is forward Euler: explicit and conditionally stable; a step
+  beyond the explicit stability limit is rejected with an error.
 
 For constant data the matrix does not depend on the time level, so the
 multi-step driver factorises it once and reuses the LU factors. For a

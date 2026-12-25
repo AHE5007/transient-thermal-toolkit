@@ -401,3 +401,85 @@ def test_axisymmetric_coupled_rz_problem_converges_at_second_order():
 
     orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
     assert np.mean(orders) > 1.9, (errors, orders)
+
+
+def test_advance_crank_nicolson_is_second_order_for_time_dependent_data():
+    # The theta scheme weights the operator and the source between both
+    # ends of the interval, so theta = 0.5 must converge at second order
+    # even with time-dependent boundary data (it used to be first order).
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 300.0 + 10.0 * t),
+            PrescribedTemperature(0, "upper", lambda t: 300.0 + 5.0 * t),
+        ],
+    )
+
+    reference = problem.advance(
+        np.linspace(0.0, 2.0, 20001), initial_temperature=300.0, theta=0.5
+    ).final_temperature
+
+    for theta, expected_order in ((0.5, 2.0), (1.0, 1.0)):
+        errors = []
+        for steps in (40, 80, 160):
+            temperature = problem.advance(
+                np.linspace(0.0, 2.0, steps + 1),
+                initial_temperature=300.0,
+                theta=theta,
+            ).final_temperature
+            errors.append(float(np.max(np.abs(temperature - reference))))
+
+        orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+        assert np.mean(orders) == pytest.approx(expected_order, abs=0.15), (
+            theta,
+            errors,
+            orders,
+        )
+
+
+def test_advance_rejects_an_unstable_explicit_step():
+    cv = slab()
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    # The same guard as solve(): theta < 0.5 beyond the explicit limit.
+    with pytest.raises(ValueError, match="explicit stability"):
+        problem.advance(np.linspace(0.0, 5.0e6, 6), initial_temperature=300.0, theta=0.0)
+
+
+def test_advance_accepts_picard_controls_and_validates_them():
+    from tat.properties import CallableProperty
+
+    cv = slab(nx=4)
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[PrescribedTemperature(0, "lower", 400.0)],
+    )
+
+    result = problem.advance(
+        np.linspace(0.0, 1.0, 6),
+        300.0,
+        picard_tolerance=1e-10,
+        picard_max_iterations=50,
+    )
+    assert result.converged.all()
+
+    with pytest.raises(ValueError, match="picard_tolerance"):
+        problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_tolerance=-1.0)
+    with pytest.raises(ValueError, match="picard_max_iterations"):
+        problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_max_iterations=0)

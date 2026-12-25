@@ -255,7 +255,9 @@ problem = ConductionProblem(
 ```
 
 `volumetric_heat_generation` defaults to `0.0`; scalar, cell-shaped array,
-or a callable `q(cv, t)` are all accepted.
+or a callable `q(cv, t)` are all accepted. A callable needs a driver that
+evaluates time — `advance()` or `advance_adaptive()` — and is rejected by
+`solve()`, which needs constant data.
 
 ### 3.5 Solve and inspect
 
@@ -799,7 +801,8 @@ the CN sweet spot.
 
 For `theta < 0.5`, the step is checked against the explicit stability limit;
 a too-large step is **rejected** with a message naming the permitted `dt`.
-You can never silently diverge:
+This guard is active in `solve()` and in `advance()` alike — you can never
+silently diverge:
 
 ```python
 try:
@@ -835,9 +838,12 @@ Properties of `advance`:
 
 - `times` must be strictly increasing with at least two entries; the step
   size may vary from step to step.
-- Boundary values and the source are evaluated **at the end of each interval**
-  (the backward-Euler convention). A `PrescribedTemperature` therefore sees
-  the value at `t = times[k+1]` for the step from k to k+1.
+- Boundary values and the source are evaluated at **both ends of each
+  interval** and weighted by the theta scheme, so `theta=0.5` keeps its
+  second-order accuracy when the data vary in time. With `theta=1.0`
+  (backward Euler) they enter at `t = times[k+1]`, the end of the interval;
+  the operator and source of the old level are carried over from the
+  previous step, so each step needs exactly one new assembly.
 - The LU factor is reused as long as the *operator* is unchanged — a
   time-dependent ambient temperature or heat flux keeps the same factor, and
   a time-dependent Dirichlet value does too. Only a changing conductance set
@@ -1781,7 +1787,8 @@ ConductionProblem(cv, conductivity, density, specific_heat,
 
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver="direct",
-         solver_options=None, permc_spec=None)
+         solver_options=None, permc_spec=None, picard_tolerance=1e-8,
+         picard_max_iterations=100)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,

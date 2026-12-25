@@ -181,6 +181,32 @@ def _validate_picard_options(picard_tolerance, picard_max_iterations):
         raise ValueError("picard_max_iterations must be a positive integer.")
 
 
+def _check_theta_step_stability(capacitance, conduction, theta, dt):
+    """Reject a theta < 0.5 step beyond the explicit stability limit.
+
+    The explicit part of the theta scheme moves ``(1 - theta) K`` to the
+    right-hand side; its diagonal must stay positive, i.e.
+    ``C/dt > (1 - theta) diag(K)`` in every cell.  This is the same
+    sufficient condition that :func:`tat.fvm.solver.solve_transient_conduction_steps`
+    enforces for the fixed-step driver; without it an explicit step that is
+    too large blows up silently.
+    """
+    if theta >= 0.5:
+        return
+
+    diagonal = np.asarray(conduction.diagonal(), dtype=float).ravel()
+    explicit = (1.0 - theta) * diagonal
+    unstable = explicit > capacitance / dt
+
+    if np.any(unstable):
+        positive = explicit > 0.0
+        limit = float(np.min(capacitance[positive] / explicit[positive]))
+        raise ValueError(
+            f"theta={theta} with dt={dt} exceeds the explicit stability "
+            f"limit; use dt <= {limit:g} s or theta >= 0.5."
+        )
+
+
 @dataclass
 class PicardResult:
     """Result of the nonlinear (Picard) steady solve."""
@@ -207,7 +233,9 @@ class ConductionProblem:
         Objects from :mod:`tat.boundary_conditions`.  A boundary value may
         be a callable ``f(t)``; it is evaluated by :meth:`advance`.
     volumetric_heat_generation : float, ndarray, or callable, optional
-        Volumetric heat source [W/m^3]; a callable is called as ``q(cv, t)``.
+        Volumetric heat source [W/m^3]; a callable is called as ``q(cv, t)``
+        by :meth:`advance` and :meth:`advance_adaptive` (the fixed-step
+        :meth:`solve` needs constant data and rejects a callable).
     contact_resistance : dict, optional
         Area-specific thermal contact resistance [m^2 K/W] on internal faces,
         ``{axis: R_contact}``.  Each value is a scalar or an array shaped
@@ -356,16 +384,23 @@ class ConductionProblem:
         """Advance the problem ``n_steps`` time steps of length ``dt``.
 
         The operator is constant over the run, so this is the fast path.
-        Use :meth:`advance` when boundary data or sources vary with time.
-        A temperature-dependent conductivity or a :class:`Radiation`
-        boundary uses fixed-point iteration at every step; pass
-        ``picard_tolerance`` and ``picard_max_iterations`` as options to
-        control it.
+        Use :meth:`advance` when boundary data or sources vary with time;
+        a callable ``volumetric_heat_generation`` is rejected here for
+        that reason.  A temperature-dependent conductivity or a
+        :class:`Radiation` boundary uses fixed-point iteration at every
+        step; pass ``picard_tolerance`` and ``picard_max_iterations`` as
+        options to control it.
         ``options`` are passed to
         :func:`tat.fvm.solver.solve_transient_conduction_steps`.
         """
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_storage()
+
+        if callable(self.volumetric_heat_generation):
+            raise TypeError(
+                "volumetric_heat_generation is time-dependent; use "
+                "advance(), which evaluates q(cv, t) at every time level."
+            )
 
         if not self._needs_picard():
             conductivity = self._conductivity(initial_temperature)
@@ -414,6 +449,9 @@ class ConductionProblem:
         callback = options.pop("callback", None)
         if callback is not None and not callable(callback):
             raise TypeError("callback must be callable or None.")
+        t0 = float(options.pop("t0", 0.0))
+        if not np.isfinite(t0):
+            raise ValueError("t0 must be finite.")
 
         if isinstance(n_steps, (bool, np.bool_)) or not isinstance(
             n_steps, (int, np.integer)
@@ -474,7 +512,7 @@ class ConductionProblem:
             iterations[step] = iteration
             converged[step] = delta <= tolerance
             if callback is not None:
-                callback(step + 1, dt * (step + 1), temperature.copy())
+                callback(step + 1, t0 + dt * (step + 1), temperature.copy())
 
         snapshot_steps = _resolve_snapshot_steps(n_steps, store_steps)
         stored = temperatures
@@ -482,7 +520,7 @@ class ConductionProblem:
             stored = temperatures[snapshot_steps]
 
         return TransientTimeSeriesResult(
-            times=dt * np.arange(n_steps + 1),
+            times=t0 + dt * np.arange(n_steps + 1),
             temperatures=stored,
             residual_norms=residual_norms,
             relative_residuals=relative_residuals,
@@ -505,6 +543,8 @@ class ConductionProblem:
         linear_solver="direct",
         solver_options=None,
         permc_spec=None,
+        picard_tolerance=1e-8,
+        picard_max_iterations=100,
     ):
         """Advance through an arbitrary sequence of times.
 
@@ -512,11 +552,24 @@ class ConductionProblem:
         are re-evaluated at every time level, so a time-dependent
         temperature, heat flux, heat-transfer coefficient or source works.
 
+        The theta scheme weights the source and the conduction operator
+        between the two ends of each interval::
+
+            (C/dt + theta K_new) T_new
+                = C/dt T_old - (1 - theta) K_old T_old
+                  + theta q_new + (1 - theta) q_old
+
+        so ``theta = 0.5`` is second-order accurate (Crank-Nicolson) even
+        when the boundary data or the source vary in time, and ``theta = 1``
+        is backward Euler, which evaluates the data at the end of the
+        interval.  The operator and source at the old level are carried
+        over from the previous step, so each step performs exactly one new
+        boundary/source assembly.
+
         With the direct solver the conduction operator is factorised once
         and the factors are reused for as long as the operator is unchanged
         (for example, a time-varying ambient temperature or heat flux keeps
-        the same factor).  Each boundary value is evaluated at the end of
-        its interval, which is the backward-Euler convention.
+        the same factor).
 
         Parameters
         ----------
@@ -535,6 +588,10 @@ class ConductionProblem:
         permc_spec : str, optional
             SuperLU ordering for the direct solver; ``None`` uses
             ``MMD_AT_PLUS_A`` on a 3-D mesh and SciPy's default otherwise.
+        picard_tolerance, picard_max_iterations : float, int
+            Controls of the nonlinear outer iteration used when the
+            conductivity depends on temperature or a :class:`Radiation`
+            boundary is present.
         """
         times = np.asarray(times, dtype=float)
 
@@ -550,6 +607,7 @@ class ConductionProblem:
         theta = float(theta)
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_storage()
+        _validate_picard_options(picard_tolerance, picard_max_iterations)
 
         if self._needs_picard():
             return self._advance_picard_steps(
@@ -559,6 +617,8 @@ class ConductionProblem:
                 linear_solver=linear_solver,
                 solver_options=solver_options,
                 permc_spec=permc_spec,
+                picard_tolerance=picard_tolerance,
+                picard_max_iterations=picard_max_iterations,
             )
 
         conductivity = self._conductivity(initial_temperature)
@@ -593,13 +653,8 @@ class ConductionProblem:
         elif not isinstance(solver_options, dict):
             raise TypeError("solver_options must be a dictionary or None.")
 
-        factor = None
-        operator_signature = None
-
-        for step in range(n_steps):
-            time = float(times[step + 1])
-            dt = float(times[step + 1] - times[step])
-
+        def assemble_at(time):
+            """Assemble the steady operator and source at one time level."""
             boundary_conductances, boundary_temperatures, inward_fluxes = (
                 assemble_boundary_inputs(
                     self.cv,
@@ -609,7 +664,7 @@ class ConductionProblem:
                 )
             )
 
-            conduction, source = assemble_steady_conduction_system(
+            return assemble_steady_conduction_system(
                 self.cv,
                 internal_conductances=internal,
                 boundary_conductances=boundary_conductances or None,
@@ -621,12 +676,33 @@ class ConductionProblem:
                 ),
             )
 
+        factor = None
+        matrix = None
+        operator_signature = None
+
+        conduction_old, source_old = assemble_at(float(times[0]))
+
+        for step in range(n_steps):
+            time = float(times[step + 1])
+            dt = float(times[step + 1] - times[step])
+
+            conduction, source = assemble_at(time)
+
             storage = capacitance / dt
             old = temperatures[step].ravel()
-            rhs = storage * old + source
+            rhs = storage * old + theta * source
 
             if theta < 1.0:
-                rhs = rhs - (1.0 - theta) * (conduction @ old)
+                # The explicit part of the theta scheme carries the operator
+                # and the source of the old level; this is what makes
+                # theta = 0.5 second order for time-dependent data.
+                rhs = (
+                    rhs
+                    - (1.0 - theta) * (conduction_old @ old)
+                    + (1.0 - theta) * source_old
+                )
+
+            _check_theta_step_stability(capacitance, conduction_old, theta, dt)
 
             signature = (
                 theta,
@@ -668,10 +744,12 @@ class ConductionProblem:
             if not np.all(np.isfinite(solution)):
                 raise RuntimeError("The solver produced a non-finite solution.")
 
-            residual_norms[step] = np.linalg.norm(
-                (theta * conduction + diags(storage, format="csr")) @ solution
-                - rhs
-            )
+            if matrix is None:
+                matrix = (
+                    theta * conduction + diags(storage, format="csr")
+                ).tocsr()
+
+            residual_norms[step] = np.linalg.norm(matrix @ solution - rhs)
             rhs_norm = float(np.linalg.norm(rhs))
             relative_residuals[step] = (
                 residual_norms[step] / rhs_norm
@@ -679,6 +757,7 @@ class ConductionProblem:
                 else residual_norms[step]
             )
             temperatures[step + 1] = solution.reshape(self.cv.shape)
+            conduction_old, source_old = conduction, source
 
         return TransientTimeSeriesResult(
             times=times,
@@ -698,8 +777,20 @@ class ConductionProblem:
         linear_solver="direct",
         solver_options=None,
         permc_spec=None,
+        picard_tolerance=1e-8,
+        picard_max_iterations=100,
     ):
-        """Advance through ``times`` with a Picard iteration at every step."""
+        """Advance through ``times`` with a Picard iteration at every step.
+
+        Each time step solves the theta-scheme balance with a fixed-point
+        iteration on the new temperature level; the operator and source of
+        the old level enter the explicit part, so ``theta = 0.5`` keeps
+        second-order accuracy for time-dependent data here as well.  The
+        volumetric source is evaluated at both ends of the interval.  The
+        per-step diagnostics hold the Picard iteration count, its
+        convergence flag and the true residual of the converged linear
+        solve.
+        """
         n_steps = times.size - 1
         temperatures = np.empty((times.size, *self.cv.shape), dtype=float)
         temperatures[0] = initial_temperature
@@ -707,58 +798,129 @@ class ConductionProblem:
         relative_residuals = np.zeros(n_steps, dtype=float)
         iterations = np.zeros(n_steps, dtype=int)
         converged = np.ones(n_steps, dtype=bool)
-        tolerance = 1e-8
+
+        solver_name = str(linear_solver).lower()
+        if solver_name != "direct" and solver_name not in (
+            "cg",
+            "gmres",
+            "bicgstab",
+            "minres",
+        ):
+            raise ValueError(
+                "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab' "
+                "or 'minres'."
+            )
+        if solver_options is None:
+            solver_options = {}
+        elif not isinstance(solver_options, dict):
+            raise TypeError("solver_options must be a dictionary or None.")
+
+        capacitance = cell_thermal_capacitance(
+            self.cv, self.density, self.specific_heat
+        ).ravel()
+
+        def assemble_at(temperature, time):
+            """Assemble K and q at one time level from a temperature field."""
+            conductivity = self._conductivity(temperature)
+            internal = self._internal(conductivity)
+            periodic = periodic_conductances(self.cv, conductivity) or None
+            surface = _boundary_face_temperatures(self.cv, temperature)
+            boundary_conductances, boundary_temperatures, inward_fluxes = (
+                assemble_boundary_inputs(
+                    self.cv,
+                    conductivity,
+                    self.boundary_conditions,
+                    time=time,
+                    surface_temperature=surface,
+                )
+            )
+
+            return assemble_steady_conduction_system(
+                self.cv,
+                internal_conductances=internal,
+                boundary_conductances=boundary_conductances or None,
+                boundary_temperatures=boundary_temperatures or None,
+                inward_heat_fluxes=inward_fluxes or None,
+                periodic_conductances=periodic,
+                volumetric_heat_generation=evaluate_source(
+                    self.volumetric_heat_generation, self.cv, time
+                ),
+            )
 
         temperature = initial_temperature
+        conduction_old, source_old = assemble_at(temperature, float(times[0]))
+
         for step in range(n_steps):
             time = float(times[step + 1])
             dt = float(times[step + 1] - times[step])
+            storage = capacitance / dt
+            old = temperatures[step].ravel()
+
+            _check_theta_step_stability(capacitance, conduction_old, theta, dt)
+
             guess = temperature
             delta = np.inf
-            for iteration in range(1, 101):
-                conductivity = self._conductivity(guess)
-                surface = _boundary_face_temperatures(self.cv, guess)
-                boundary_conductances, boundary_temperatures, inward_fluxes = (
-                    assemble_boundary_inputs(
-                        self.cv,
-                        conductivity,
-                        self.boundary_conditions,
-                        time=time,
-                        surface_temperature=surface,
+            for iteration in range(1, int(picard_max_iterations) + 1):
+                conduction, source = assemble_at(guess, time)
+                rhs = storage * old + theta * source
+
+                if theta < 1.0:
+                    rhs = (
+                        rhs
+                        - (1.0 - theta) * (conduction_old @ old)
+                        + (1.0 - theta) * source_old
                     )
-                )
-                result = solve_transient_conduction_steps(
-                    self.cv,
-                    density=self.density,
-                    specific_heat=self.specific_heat,
-                    dt=dt,
-                    initial_temperature=temperature,
-                    n_steps=1,
-                    internal_conductances=self._internal(conductivity),
-                    boundary_conductances=boundary_conductances or None,
-                    boundary_temperatures=boundary_temperatures or None,
-                    inward_heat_fluxes=inward_fluxes or None,
-                    periodic_conductances=periodic_conductances(
-                        self.cv, conductivity
-                    ) or None,
-                    volumetric_heat_generation=self.volumetric_heat_generation,
-                    theta=theta,
-                    linear_solver=linear_solver,
-                    solver_options=solver_options,
-                    permc_spec=permc_spec,
-                )
-                updated = result.final_temperature
+
+                matrix = (
+                    theta * conduction + diags(storage, format="csr")
+                ).tocsr()
+
+                if solver_name == "direct":
+                    if permc_spec is None:
+                        ordering = default_permc_spec(self.cv.shape)
+                    else:
+                        ordering = permc_spec
+                    matrix_csc = matrix.tocsc()
+                    factor = (
+                        splu(matrix_csc, permc_spec=ordering)
+                        if ordering
+                        else splu(matrix_csc)
+                    )
+                    solution = factor.solve(rhs)
+                    linear = None
+                else:
+                    linear = solve_iterative(
+                        matrix, rhs, method=solver_name, **solver_options
+                    )
+                    solution = linear.solution
+
+                updated = solution.reshape(self.cv.shape)
                 delta = float(np.max(np.abs(updated - guess)))
                 guess = updated
-                if delta <= tolerance:
+                if delta <= picard_tolerance:
                     break
+
+            if not np.all(np.isfinite(solution)):
+                raise RuntimeError("The solver produced a non-finite solution.")
 
             temperature = guess
             temperatures[step + 1] = temperature
-            residual_norms[step] = result.residual_norms[-1]
-            relative_residuals[step] = result.relative_residuals[-1]
+            if linear is not None:
+                residual_norms[step] = linear.residual_norm
+                relative_residuals[step] = linear.relative_residual
+            else:
+                residual_norms[step] = float(
+                    np.linalg.norm(matrix @ solution - rhs)
+                )
+                rhs_norm = float(np.linalg.norm(rhs))
+                relative_residuals[step] = (
+                    residual_norms[step] / rhs_norm
+                    if rhs_norm > 0.0
+                    else residual_norms[step]
+                )
             iterations[step] = iteration
-            converged[step] = delta <= tolerance
+            converged[step] = delta <= picard_tolerance
+            conduction_old, source_old = conduction, source
 
         return TransientTimeSeriesResult(
             times=times,

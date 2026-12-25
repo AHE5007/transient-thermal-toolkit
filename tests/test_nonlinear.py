@@ -5,6 +5,7 @@ import pytest
 
 from tat.boundary_conditions import (
     Convection,
+    Insulated,
     PrescribedTemperature,
     Radiation,
     assemble_boundary_inputs,
@@ -362,3 +363,90 @@ def test_radiation_matches_a_stepwise_equivalent_in_advance():
 
     np.testing.assert_allclose(a.final_temperature, b.final_temperature, atol=1e-6)
     assert b.converged.all()
+
+
+def test_advance_with_k_of_t_and_time_dependent_source_evaluates_the_source():
+    # The nonlinear advance path used to pass a callable source straight
+    # through to the assembly and fail with a TypeError.  One insulated
+    # cell with a known source integrates exactly (theta = 1).
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(1,)))
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.01 * (t - 300.0)),
+        density=1000.0,
+        specific_heat=500.0,
+        boundary_conditions=[Insulated(0, "lower"), Insulated(0, "upper")],
+        volumetric_heat_generation=lambda cv_, t: 2.0e4 * t,
+    )
+
+    result = problem.advance(np.linspace(0.0, 1.0, 51), 300.0)
+
+    dt = 0.02
+    expected = sum(2.0e4 * ((step + 1) * dt) * dt for step in range(50)) / (
+        1000.0 * 500.0 * cv.cell_volumes[0]
+    )
+    assert result.final_temperature[0] - 300.0 == pytest.approx(expected)
+    assert np.all(np.isfinite(result.residual_norms))
+
+
+def test_advance_crank_nicolson_with_k_of_t_is_second_order():
+    # The Picard path of advance() carries the same theta weighting as the
+    # linear path.
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 300.0 + 10.0 * t),
+            PrescribedTemperature(0, "upper", lambda t: 300.0 + 5.0 * t),
+        ],
+    )
+
+    reference = problem.advance(
+        np.linspace(0.0, 2.0, 2001), initial_temperature=300.0, theta=0.5
+    ).final_temperature
+
+    errors = []
+    for steps in (40, 80, 160):
+        temperature = problem.advance(
+            np.linspace(0.0, 2.0, steps + 1),
+            initial_temperature=300.0,
+            theta=0.5,
+        ).final_temperature
+        errors.append(float(np.max(np.abs(temperature - reference))))
+
+    orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+    assert np.mean(orders) > 1.85, (errors, orders)
+
+
+def test_solve_with_k_of_t_honors_t0():
+    _, problem = nonlinear_problem()
+
+    seen = []
+    result = problem.solve(
+        dt=0.5,
+        n_steps=4,
+        initial_temperature=300.0,
+        t0=100.0,
+        callback=lambda step, time, temperature: seen.append(time),
+    )
+
+    np.testing.assert_allclose(result.times, [100.0, 100.5, 101.0, 101.5, 102.0])
+    np.testing.assert_allclose(seen, [100.5, 101.0, 101.5, 102.0])
+
+
+def test_solve_rejects_a_callable_volumetric_source():
+    cv = slab()
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[PrescribedTemperature(0, "lower", 400.0)],
+        volumetric_heat_generation=lambda cv_, t: 1.0e4,
+    )
+
+    with pytest.raises(TypeError, match="advance"):
+        problem.solve(dt=1.0, n_steps=3, initial_temperature=300.0)
