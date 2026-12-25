@@ -308,7 +308,9 @@ def test_axisymmetric_mesh_volume_and_radial_profile():
     r = mesh.cell_centers[0]
     exact = 400.0 - 100.0 * np.log(r / 0.01) / np.log(5.0)
 
-    assert np.max(np.abs(steady[:, 0] - exact)) < 0.1
+    # The radial conductances are coordinate-integrated (logarithmic), so
+    # the steady logarithmic profile is reproduced to machine precision.
+    assert np.max(np.abs(steady[:, 0] - exact)) < 1e-8
 
 
 def test_solve_steady_rejects_time_dependent_boundary_data():
@@ -344,3 +346,244 @@ def test_boundary_condition_on_a_periodic_axis_is_rejected():
 
     # The non-periodic axis is still fine.
     assemble_boundary_inputs(cv, 10.0, [PrescribedTemperature(0, "lower", 400.0)])
+
+
+def test_axisymmetric_radial_face_areas_carry_the_axial_width():
+    from tat.mesh.structured import AxisymmetricMesh
+
+    mesh = AxisymmetricMesh(bounds=((0.01, 0.05), (0.0, 0.4)), cells=(4, 5))
+
+    r_faces = mesh.face_coordinates[0]
+    dz = np.diff(mesh.face_coordinates[1])
+
+    # Per-radian radial face area is r_f * dz, not r_f.
+    np.testing.assert_allclose(mesh.face_areas[0], r_faces[:, None] * dz[None, :])
+
+
+def test_axisymmetric_coupled_rz_problem_converges_at_second_order():
+    # T(r, z) = r^2 - 2 z^2 is harmonic in the (r, z) half-plane.  The
+    # solution has genuine r-z coupling, so it is only reproduced by a
+    # discretisation whose radial and axial terms are correctly scaled.
+    from tat.mesh.structured import AxisymmetricMesh
+
+    errors = []
+
+    for n in (10, 20, 40):
+        mesh = AxisymmetricMesh(bounds=((0.5, 1.5), (0.0, 1.0)), cells=(n, n))
+        cv = ControlVolume(mesh)
+        r = mesh.cell_centers[0][:, None]
+        z = mesh.cell_centers[1][None, :]
+        exact = r**2 - 2.0 * z**2
+
+        problem = ConductionProblem(
+            cv,
+            conductivity=1.0,
+            density=1.0,
+            specific_heat=1.0,
+            boundary_conditions=[
+                PrescribedTemperature(
+                    0, "lower", 0.25 - 2.0 * mesh.cell_centers[1] ** 2
+                ),
+                PrescribedTemperature(
+                    0, "upper", 2.25 - 2.0 * mesh.cell_centers[1] ** 2
+                ),
+                PrescribedTemperature(
+                    1, "lower", mesh.cell_centers[0] ** 2
+                ),
+                PrescribedTemperature(
+                    1, "upper", mesh.cell_centers[0] ** 2 - 2.0
+                ),
+            ],
+        )
+
+        temperature = problem.solve_steady()
+        errors.append(float(np.max(np.abs(temperature - exact))))
+
+    orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+    assert np.mean(orders) > 1.9, (errors, orders)
+
+
+def test_advance_crank_nicolson_is_second_order_for_time_dependent_data():
+    # The theta scheme weights the operator and the source between both
+    # ends of the interval, so theta = 0.5 must converge at second order
+    # even with time-dependent boundary data (it used to be first order).
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 300.0 + 10.0 * t),
+            PrescribedTemperature(0, "upper", lambda t: 300.0 + 5.0 * t),
+        ],
+    )
+
+    reference = problem.advance(
+        np.linspace(0.0, 2.0, 20001), initial_temperature=300.0, theta=0.5
+    ).final_temperature
+
+    for theta, expected_order in ((0.5, 2.0), (1.0, 1.0)):
+        errors = []
+        for steps in (40, 80, 160):
+            temperature = problem.advance(
+                np.linspace(0.0, 2.0, steps + 1),
+                initial_temperature=300.0,
+                theta=theta,
+            ).final_temperature
+            errors.append(float(np.max(np.abs(temperature - reference))))
+
+        orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+        assert np.mean(orders) == pytest.approx(expected_order, abs=0.15), (
+            theta,
+            errors,
+            orders,
+        )
+
+
+def test_advance_rejects_an_unstable_explicit_step():
+    cv = slab()
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    # The same guard as solve(): theta < 0.5 beyond the explicit limit.
+    with pytest.raises(ValueError, match="explicit stability"):
+        problem.advance(np.linspace(0.0, 5.0e6, 6), initial_temperature=300.0, theta=0.0)
+
+
+def test_advance_accepts_picard_controls_and_validates_them():
+    from tat.properties import CallableProperty
+
+    cv = slab(nx=4)
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[PrescribedTemperature(0, "lower", 400.0)],
+    )
+
+    result = problem.advance(
+        np.linspace(0.0, 1.0, 6),
+        300.0,
+        picard_tolerance=1e-10,
+        picard_max_iterations=50,
+    )
+    assert result.converged.all()
+
+    with pytest.raises(ValueError, match="picard_tolerance"):
+        problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_tolerance=-1.0)
+    with pytest.raises(ValueError, match="picard_max_iterations"):
+        problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_max_iterations=0)
+
+
+def test_advance_never_reuses_a_stale_factor(monkeypatch):
+    # The LU factor may only be reused when the assembled operator is
+    # genuinely the same matrix.  Two convection boundaries whose film
+    # coefficients vary in a compensating way keep the sum of the boundary
+    # conductances constant (and nnz unchanged) while the matrix itself
+    # changes -- the old sum/nnz signature reused a stale factor here and
+    # produced silently wrong results.
+    from scipy.optimize import brentq
+
+    from tat.boundary_conditions import Convection
+
+    cv = slab(nx=20)
+    k = 15.0
+    area = float(cv.face_areas[0][0])
+    g_lo = float(np.ravel(boundary_face_conductance(cv, k, 0, "lower"))[0])
+    g_up = float(np.ravel(boundary_face_conductance(cv, k, 0, "upper"))[0])
+
+    def series_conductance(h, g_cond):
+        convection = h * area
+        return g_cond * convection / (g_cond + convection)
+
+    g_total = series_conductance(10.0, g_lo) + series_conductance(10.0, g_up)
+
+    def h_upper(t):
+        g_lower = series_conductance(10.0 + 5.0 * t, g_lo)
+        target = g_total - g_lower
+        if target <= 0.0:
+            return 1e-12
+        return brentq(lambda h: series_conductance(h, g_up) - target, 1e-12, 1e12)
+
+    problem = ConductionProblem(
+        cv,
+        conductivity=k,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            Convection(0, "lower", lambda t: 10.0 + 5.0 * t, 400.0),
+            Convection(0, "upper", lambda t: h_upper(t), 300.0),
+        ],
+    )
+
+    times = np.linspace(0.0, 1.0, 51)
+    advanced = problem.advance(times, initial_temperature=350.0)
+
+    # Reference: fresh assembly and factorisation at every step.
+    from tat.fvm.assembly import assemble_transient_conduction_system
+    from tat.fvm.face_flux import internal_face_conductance
+    from tat.models import assemble_boundary_inputs
+    from tat.solvers import solve_sparse_direct
+
+    temperature = np.full(cv.shape, 350.0)
+    dt = float(times[1] - times[0])
+    for step in range(50):
+        bc, bt, fl = assemble_boundary_inputs(
+            cv, k, problem.boundary_conditions, time=float(times[step + 1])
+        )
+        matrix, rhs = assemble_transient_conduction_system(
+            cv, 7800.0, 500.0, dt, temperature,
+            internal_conductances={0: internal_face_conductance(cv, k, 0)},
+            boundary_conductances=bc,
+            boundary_temperatures=bt,
+            inward_heat_fluxes=fl or None,
+            theta=1.0,
+        )
+        temperature = solve_sparse_direct(matrix, rhs).solution.reshape(cv.shape)
+
+    np.testing.assert_allclose(
+        advanced.final_temperature, temperature, rtol=1e-10, atol=1e-12
+    )
+
+
+def test_advance_reuses_the_factor_across_linspace_step_sizes(monkeypatch):
+    # np.linspace time levels carry last-ulp noise in their spacing; that
+    # must not defeat the factor cache (it used to refactorise on more than
+    # half of the steps).
+    import tat.models as models_module
+
+    calls = []
+    original = models_module.splu
+
+    def counting_splu(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(models_module, "splu", counting_splu)
+
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 400.0 + 0.0 * t),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    result = problem.advance(np.linspace(0.0, 5.0, 501), initial_temperature=300.0)
+
+    assert np.all(np.isfinite(result.temperatures))
+    assert len(calls) == 1

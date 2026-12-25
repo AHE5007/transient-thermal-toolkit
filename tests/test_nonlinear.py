@@ -5,6 +5,7 @@ import pytest
 
 from tat.boundary_conditions import (
     Convection,
+    Insulated,
     PrescribedTemperature,
     Radiation,
     assemble_boundary_inputs,
@@ -221,20 +222,40 @@ def test_picard_tolerance_and_iteration_cap_are_validated():
 def test_radiation_linearisation_at_a_surface():
     cv = slab(nx=1)
     sigma = 5.670374419e-8
-    condition = Radiation(0, "upper", 0.8, 300.0, sigma=sigma)
+    emissivity = 0.8
+    ambient = 300.0
+    cell_temperature = 500.0
+    condition = Radiation(0, "upper", emissivity, ambient, sigma=sigma)
 
     conductances, temperatures, _ = assemble_boundary_inputs(
-        cv, 15.0, [condition], surface_temperature={(0, "upper"): 500.0}
+        cv, 15.0, [condition], surface_temperature={(0, "upper"): cell_temperature}
     )
 
     surface = cv.face_areas[0][-1]
     conduction = 2.0 * 15.0 / 0.1 * surface
-    h_rad = 0.8 * sigma * (300.0**2 + 500.0**2) * (300.0 + 500.0)
+
+    # The supplied 500 K is the temperature of the cell adjacent to the
+    # face; the true face temperature follows from the local balance
+    # G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4).
+    from scipy.optimize import brentq
+
+    face_temperature = brentq(
+        lambda t: conduction * (cell_temperature - t)
+        - emissivity * sigma * (t**4 - ambient**4),
+        ambient,
+        cell_temperature,
+    )
+    h_rad = (
+        emissivity
+        * sigma
+        * (ambient**2 + face_temperature**2)
+        * (ambient + face_temperature)
+    )
     convection = h_rad * surface
     expected = conduction * convection / (conduction + convection)
 
     np.testing.assert_allclose(conductances[(0, "upper")], expected)
-    np.testing.assert_allclose(temperatures[(0, "upper")], 300.0)
+    np.testing.assert_allclose(temperatures[(0, "upper")], ambient)
 
 
 def test_radiation_steady_balances_conduction_and_radiation():
@@ -252,11 +273,67 @@ def test_radiation_steady_balances_conduction_and_radiation():
     )
 
     temperature = problem.solve_steady()
-    q_radiation = epsilon * sigma * (temperature[-1] ** 4 - 300.0**4)
+
+    # The converged solution satisfies the discrete balance exactly, at
+    # the radiating FACE: find its temperature from the half-cell
+    # conduction balance and check the fluxes against it.
+    from scipy.optimize import brentq
+
+    half_cell = 15.0 / (0.01 / 40)
+    face_temperature = brentq(
+        lambda t: half_cell * (temperature[-1] - t)
+        - epsilon * sigma * (t**4 - 300.0**4),
+        300.0,
+        temperature[-1],
+    )
+    q_radiation = epsilon * sigma * (face_temperature**4 - 300.0**4)
     q_conduction = 15.0 * (temperature[-2] - temperature[-1]) / (0.01 / 20)
 
-    assert q_radiation == pytest.approx(q_conduction, rel=1e-3)
+    assert q_radiation == pytest.approx(q_conduction, rel=1e-8)
     assert temperature[-1] < temperature[0]
+
+
+def test_radiation_steady_reproduces_the_exact_linear_profile():
+    # 1-D slab, prescribed temperature on one side, radiation on the other.
+    # The exact continuum solution is linear, so with the surface balance
+    # exact at the fixed point the discrete solution must reproduce it to
+    # machine precision on any mesh.
+    from scipy.optimize import brentq
+
+    sigma = 5.670374419e-8
+    length, epsilon = 1.0, 0.9
+    T_left, T_inf = 1000.0, 300.0
+
+    q = None
+    errors = []
+
+    for nx in (20, 40):
+        cv = slab(nx=nx, length=length)
+        problem = ConductionProblem(
+            cv,
+            conductivity=1.0,
+            density=1.0,
+            specific_heat=1.0,
+            boundary_conditions=[
+                PrescribedTemperature(0, "lower", T_left),
+                Radiation(0, "upper", epsilon, T_inf),
+            ],
+        )
+
+        temperature = problem.solve_steady(picard_tolerance=1e-12)
+
+        if q is None:
+            face_temperature = brentq(
+                lambda t: (T_left - t) / length - epsilon * sigma * (t**4 - T_inf**4),
+                T_inf,
+                T_left,
+            )
+            q = (T_left - face_temperature) / length
+
+        x = cv.mesh.cell_centers[0]
+        errors.append(float(np.max(np.abs(temperature - (T_left - q * x)))))
+
+    assert max(errors) < 1e-8
 
 
 def test_radiation_transient_cools_a_plate():
@@ -362,3 +439,90 @@ def test_radiation_matches_a_stepwise_equivalent_in_advance():
 
     np.testing.assert_allclose(a.final_temperature, b.final_temperature, atol=1e-6)
     assert b.converged.all()
+
+
+def test_advance_with_k_of_t_and_time_dependent_source_evaluates_the_source():
+    # The nonlinear advance path used to pass a callable source straight
+    # through to the assembly and fail with a TypeError.  One insulated
+    # cell with a known source integrates exactly (theta = 1).
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(1,)))
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.01 * (t - 300.0)),
+        density=1000.0,
+        specific_heat=500.0,
+        boundary_conditions=[Insulated(0, "lower"), Insulated(0, "upper")],
+        volumetric_heat_generation=lambda cv_, t: 2.0e4 * t,
+    )
+
+    result = problem.advance(np.linspace(0.0, 1.0, 51), 300.0)
+
+    dt = 0.02
+    expected = sum(2.0e4 * ((step + 1) * dt) * dt for step in range(50)) / (
+        1000.0 * 500.0 * cv.cell_volumes[0]
+    )
+    assert result.final_temperature[0] - 300.0 == pytest.approx(expected)
+    assert np.all(np.isfinite(result.residual_norms))
+
+
+def test_advance_crank_nicolson_with_k_of_t_is_second_order():
+    # The Picard path of advance() carries the same theta weighting as the
+    # linear path.
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 300.0 + 10.0 * t),
+            PrescribedTemperature(0, "upper", lambda t: 300.0 + 5.0 * t),
+        ],
+    )
+
+    reference = problem.advance(
+        np.linspace(0.0, 2.0, 2001), initial_temperature=300.0, theta=0.5
+    ).final_temperature
+
+    errors = []
+    for steps in (40, 80, 160):
+        temperature = problem.advance(
+            np.linspace(0.0, 2.0, steps + 1),
+            initial_temperature=300.0,
+            theta=0.5,
+        ).final_temperature
+        errors.append(float(np.max(np.abs(temperature - reference))))
+
+    orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+    assert np.mean(orders) > 1.85, (errors, orders)
+
+
+def test_solve_with_k_of_t_honors_t0():
+    _, problem = nonlinear_problem()
+
+    seen = []
+    result = problem.solve(
+        dt=0.5,
+        n_steps=4,
+        initial_temperature=300.0,
+        t0=100.0,
+        callback=lambda step, time, temperature: seen.append(time),
+    )
+
+    np.testing.assert_allclose(result.times, [100.0, 100.5, 101.0, 101.5, 102.0])
+    np.testing.assert_allclose(seen, [100.5, 101.0, 101.5, 102.0])
+
+
+def test_solve_rejects_a_callable_volumetric_source():
+    cv = slab()
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[PrescribedTemperature(0, "lower", 400.0)],
+        volumetric_heat_generation=lambda cv_, t: 1.0e4,
+    )
+
+    with pytest.raises(TypeError, match="advance"):
+        problem.solve(dt=1.0, n_steps=3, initial_temperature=300.0)

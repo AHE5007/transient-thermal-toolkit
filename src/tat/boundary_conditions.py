@@ -159,17 +159,28 @@ class HeatFlux:
 
 
 class Radiation:
-    """Linearised radiation boundary: q = eps sigma (T_inf^4 - T_s^4) inward.
+    """Linearised radiation boundary: q = eps sigma (T_inf^4 - T_face^4) inward.
 
-    The net radiative flux is linearised about the surface temperature
-    supplied by the nonlinear outer iteration as ``h_rad (T_inf - T_s)``
-    with ``h_rad = eps sigma (T_inf^2 + T_s^2) (T_inf + T_s)``.
+    The net radiative flux is linearised about the true face temperature as
+    ``h_rad (T_inf - T_face)`` with
+    ``h_rad = eps sigma (T_inf^2 + T_face^2) (T_inf + T_face)``.
     ``conductances`` places the radiation resistance in series with the
     conduction resistance to the boundary face, as in :class:`Convection`.
 
+    ``surface_temperature``, when supplied, is the temperature of the cell
+    adjacent to this face (that is what the ``ConductionProblem`` drivers
+    pass from the nonlinear outer iteration).  ``conductances`` first
+    solves the local surface balance
+
+        G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4)
+
+    for the true face temperature ``T_face`` (a few vectorised Newton
+    iterations) and evaluates ``h_rad`` there, so the linearised flux is
+    exact at convergence of the outer iteration.  Without a supplied value
+    the linearisation starts from ``T_face = T_inf`` (zero net flux).
+
     ``emissivity`` and ``ambient_temperature`` may each be a scalar, a
-    face-shaped array, or a callable ``f(t)``.  Without a surface
-    temperature the linearisation uses ``T_s = T_inf`` (zero net flux).
+    face-shaped array, or a callable ``f(t)``.
     """
 
     needs_surface_temperature = True
@@ -197,21 +208,51 @@ class Radiation:
         ambient = self.temperature_field(cv, time)
 
         if surface_temperature is None:
-            surface = ambient
+            adjacent = ambient
         else:
-            surface = _as_field(
+            adjacent = _as_field(
                 surface_temperature, shape, "surface temperature"
+            )
+
+        conduction = boundary_face_conductance(
+            cv, conductivity, self.axis, self.side
+        )
+
+        # Solve the local surface balance between conduction and radiation
+        # for the true face temperature T_face, starting from the supplied
+        # cell-centre temperature.  This is what makes the linearised flux
+        # exact at convergence of the nonlinear outer iteration.
+        face_temperature = np.array(adjacent, dtype=float, copy=True)
+        epsilon_sigma = emissivity * self.sigma
+
+        for _ in range(60):
+            residual = conduction * (adjacent - face_temperature) - (
+                epsilon_sigma * (face_temperature**4 - ambient**4)
+            )
+            derivative = -conduction - 4.0 * epsilon_sigma * face_temperature**3
+            step = np.divide(
+                residual,
+                derivative,
+                out=np.zeros_like(residual),
+                where=derivative != 0.0,
+            )
+            face_temperature = face_temperature - step
+            if np.max(np.abs(step)) <= 1e-13 * max(
+                1.0, float(np.max(np.abs(face_temperature)))
+            ):
+                break
+
+        if not np.all(np.isfinite(face_temperature)):
+            raise RuntimeError(
+                "The radiation surface balance did not converge to a "
+                "finite temperature."
             )
 
         radiative = (
             emissivity
             * self.sigma
-            * (ambient**2 + surface**2)
-            * (ambient + surface)
-        )
-
-        conduction = boundary_face_conductance(
-            cv, conductivity, self.axis, self.side
+            * (ambient**2 + face_temperature**2)
+            * (ambient + face_temperature)
         )
         convection = radiative * area
 
@@ -257,9 +298,10 @@ def assemble_boundary_inputs(
         Time at which callable boundary data are evaluated.  A callable
         boundary value requires an explicit time.
     surface_temperature : dict, optional
-        Maps ``(axis, side)`` to the boundary-face temperature used to
-        linearise radiation conditions.  Conditions that do not need a
-        surface temperature ignore it.
+        Maps ``(axis, side)`` to the temperature of the cell adjacent to
+        that face, used to linearise radiation conditions (the true face
+        temperature is obtained from the local conduction-radiation
+        balance).  Conditions that do not need it ignore it.
 
     Returns
     -------

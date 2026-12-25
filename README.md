@@ -175,11 +175,13 @@ norm through `solve_transient_conduction`.
 `VERIFICATION.md` holds the convergence tables from
 `tests/verification/verification_report.py`: second-order spatial
 accuracy, first-order temporal accuracy for backward Euler and second order
-for Crank-Nicolson. It also reports two published **NAFEMS** benchmarks
-(T3 transient 1D, T4 steady 2D with convection) — see
+for Crank-Nicolson — including with time-dependent boundary data. It also
+reports two published **NAFEMS** benchmarks (T3 transient 1D, T4 steady 2D
+with convection) — see
 `tests/verification/test_external_benchmarks.py`: the toolkit reproduces the
-NAFEMS reference values (36.6 degC and 18.25 degC) within 0.11 % and 0.05 %
-at moderate meshes. `docs/theory.md` describes the discretisation.
+NAFEMS reference values (36.6 degC and 18.25 degC) within 0.12 % and 0.05 %
+at moderate meshes. `docs/theory.md` describes the discretisation, and
+`VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
 ## Performance notes
 

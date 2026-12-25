@@ -372,7 +372,10 @@ blockquote {
     <div class="brand-small">User guide &amp; API reference · v0.3.0</div>
     <nav id="TOC" role="navigation" aria-label="Table of contents">
       <ul>
-<li><a href="#what-this-document-is-for">0. What this document is for</a></li>
+<li><a href="#what-this-document-is-for">0. What this document is for</a><ul>
+        <li><a href="#what-changed-in-0.3.1">0.1 What changed in 0.3.1</a></li>
+        </ul>
+        </li>
         <li><a href="#installation">1. Installation</a><ul>
         <li><a href="#runtime-dependencies">1.1 Runtime dependencies</a></li>
         <li><a href="#pip-recommended">1.2 pip (recommended)</a></li>
@@ -532,87 +535,98 @@ blockquote {
 <p>Reading order:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>You want to…</th>
 <th>Read</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>install and run the smoke test</td>
 <td><a class="xref" href="#installation">§1</a>, <a class="xref" href="#the-mental-model-in-one-page">§2</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>solve your first problem</td>
 <td><a class="xref" href="#your-first-problem-step-by-step">§3</a>, <a class="xref" href="#quick-reference-the-five-common-calls">§4</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>build a mesh (1D/2D/3D, cylinders, spheres, grading)</td>
 <td><a class="xref" href="#meshes">§5</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>set material properties, including <code>k(T)</code></td>
 <td><a class="xref" href="#material-properties-and-kt">§6</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>apply boundary conditions individually</td>
 <td><a class="xref" href="#boundary-conditions-1">§7</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>pick the right time driver and its options</td>
 <td><a class="xref" href="#time-drivers-in-detail">§8</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>understand nonlinear <code>k(T)</code> / radiation iteration</td>
 <td><a class="xref" href="#nonlinear-problems-kt-and-radiation">§9</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>model a joint / interface thermal resistance</td>
 <td><a class="xref" href="#contact-resistance">§10</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>choose and tune a linear solver</td>
 <td><a class="xref" href="#linear-solvers">§11</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>audit energy balance and heat rates</td>
 <td><a class="xref" href="#diagnostics-heat-rates-and-energy-balance">§12</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>run a grid-convergence study</td>
 <td><a class="xref" href="#grid-convergence-gci">§13</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>plot results</td>
 <td><a class="xref" href="#visualization">§14</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>understand speed, memory and parallelism</td>
 <td><a class="xref" href="#performance-memory-and-parallelism">§15</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>check accuracy claims and benchmarks</td>
 <td><a class="xref" href="#verification-and-accuracy">§16</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>look up a function signature</td>
 <td><a class="xref" href="#api-reference-compact">§17</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>copy a complete worked recipe</td>
 <td><a class="xref" href="#complete-worked-recipes">§18</a></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>decode an error message</td>
 <td><a class="xref" href="#troubleshooting-error-messages-and-their-causes">§19</a></td>
 </tr>
-<tr class="even">
+<tr>
 <td>know what the package is <em>not</em></td>
 <td><a class="xref" href="#scope-limitations-and-honest-non-goals">§20</a></td>
 </tr>
 </tbody>
 </table>
+<section id="what-changed-in-0.3.1" class="level3">
+<h3>0.1 What changed in 0.3.1</h3>
+<p>A source-code review corrected four discretisation defects that changed computed results; existing runs near the affected cases will move by the amounts documented in <code>VERIFICATION.md §8</code>. In short:</p>
+<ul>
+<li>the radial face areas of <code>AxisymmetricMesh</code> were missing the axial cell width (<code>r_f</code> instead of <code>r_f dz</code> per radian), so axisymmetric problems with genuine r–z coupling were wrong and did not converge; the radial direction now also uses the coordinate-integrated (logarithmic) resistance, so the steady radial profile is exact;</li>
+<li>the two-point conductance split the cell-centre distance halfway instead of at the face position, which was wrong on graded meshes whenever the conductivity differs between neighbouring cells (including every <code>k(T)</code> problem on a graded mesh); it now uses the actual face-to-centre distances and is exact there;</li>
+<li>the theta scheme in <code>advance()</code> was only first order for time-dependent boundary data with <code>theta=0.5</code>; it now weights the operator and source between both ends of each interval and is second order in the linear and the Picard path (constant-data results are unchanged);</li>
+<li>the radiation linearisation used the adjacent cell-centre temperature instead of the true face temperature; <code>h_rad</code> is now evaluated at the face temperature obtained from the local conduction–radiation balance, so the converged solution satisfies the exact discrete boundary balance.</li>
+</ul>
+<p><code>advance()</code> additionally gained the explicit-stability guard for <code>theta &lt; 0.5</code>, exact operator comparison before reusing an LU factor, and a factor cache that survives the floating-point noise in <code>np.linspace</code> step sizes; it accepts <code>picard_tolerance</code> and <code>picard_max_iterations</code> like the other drivers. <code>solve()</code> now rejects a callable <code>volumetric_heat_generation</code> with a clear error (use <code>advance()</code> for time-dependent sources) and honours <code>t0</code> on the nonlinear path.</p>
 <hr />
+</section>
 </section>
 <section id="installation" class="level2">
 <h2>1. Installation</h2>
@@ -654,7 +668,7 @@ blockquote {
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.models <span class="im">import</span> ConductionProblem</span>
 <span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.boundary_conditions <span class="im">import</span> PrescribedTemperature</span>
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(tat.__version__)                     <span class="co"># 0.3.0</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(tat.__version__)                     <span class="co"># 0.3.1</span></span>
 <span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>cv <span class="op">=</span> ControlVolume(CartesianMesh(bounds<span class="op">=</span>((<span class="fl">0.0</span>, <span class="fl">0.1</span>),), cells<span class="op">=</span>(<span class="dv">40</span>,)))</span>
 <span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>problem <span class="op">=</span> ConductionProblem(</span>
@@ -669,7 +683,7 @@ blockquote {
 <span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>)</span>
 <span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> problem.solve(dt<span class="op">=</span><span class="fl">1.0</span>, n_steps<span class="op">=</span><span class="dv">200</span>, initial_temperature<span class="op">=</span><span class="fl">300.0</span>)</span>
 <span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(result.final_temperature.<span class="bu">min</span>(), result.final_temperature.<span class="bu">max</span>())</span></code></pre></div>
-<p>Expected output: <code>0.3.0</code> followed by a temperature range that has relaxed from 300 K towards the linear 300–400 K steady profile (the transient has not yet reached it — see <a class="xref" href="#solve_steady">§8.5</a> for <code>solve_steady</code>).</p>
+<p>Expected output: <code>0.3.1</code> followed by a temperature range that has relaxed from 300 K towards the linear 300–400 K steady profile (the transient has not yet reached it — see <a class="xref" href="#solve_steady">§8.5</a> for <code>solve_steady</code>).</p>
 <hr />
 </section>
 </section>
@@ -753,7 +767,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <span id="cb12-9"><a href="#cb12-9" aria-hidden="true" tabindex="-1"></a>    boundary_conditions<span class="op">=</span>[bc_hot, bc_cool],</span>
 <span id="cb12-10"><a href="#cb12-10" aria-hidden="true" tabindex="-1"></a>    volumetric_heat_generation<span class="op">=</span>np.full(cv.shape, <span class="fl">2.0e5</span>),   <span class="co"># W/m^3</span></span>
 <span id="cb12-11"><a href="#cb12-11" aria-hidden="true" tabindex="-1"></a>)</span></code></pre></div>
-<p><code>volumetric_heat_generation</code> defaults to <code>0.0</code>; scalar, cell-shaped array, or a callable <code>q(cv, t)</code> are all accepted.</p>
+<p><code>volumetric_heat_generation</code> defaults to <code>0.0</code>; scalar, cell-shaped array, or a callable <code>q(cv, t)</code> are all accepted. A callable needs a driver that evaluates time — <code>advance()</code> or <code>advance_adaptive()</code> — and is rejected by <code>solve()</code>, which needs constant data.</p>
 </section>
 <section id="solve-and-inspect" class="level3">
 <h3>3.5 Solve and inspect</h3>
@@ -782,29 +796,29 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <col style="width: 50%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Task</th>
 <th>Call</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>steady state</td>
 <td><code>problem.solve_steady()</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>fixed step, constant data</td>
 <td><code>problem.solve(dt, n_steps, initial_temperature, theta=…)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>arbitrary time levels, time-dependent data</td>
 <td><code>problem.advance(times, initial_temperature, theta=…)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>automatic step control</td>
 <td><code>problem.advance_adaptive(t_end, initial_temperature, rtol=…)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>one low-level step</td>
 <td><code>solve_transient_conduction(cv, …)</code></td>
 </tr>
@@ -863,7 +877,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <span id="cb17-10"><a href="#cb17-10" aria-hidden="true" tabindex="-1"></a>)</span>
 <span id="cb17-11"><a href="#cb17-11" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(np.diff(faces))                  <span class="co"># cell widths</span></span>
 <span id="cb17-12"><a href="#cb17-12" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(graded.cell_centers[<span class="dv">0</span>])          <span class="co"># midpoints of those widths</span></span></code></pre></div>
-<p><code>face_positions</code> must be a monotone sequence from the lower to the upper bound; <code>cells</code> still says how many cells there are. Geometry (volumes, face areas, face distances) and every conductance are derived from <code>diff(faces)</code>, so a graded mesh is exact, not an approximation.</p>
+<p><code>face_positions</code> must be a monotone sequence from the lower to the upper bound; <code>cells</code> still says how many cells there are. Geometry (volumes, face areas, face distances) and every conductance are derived from the face coordinates and cell centres, so a graded mesh is exact, not an approximation. In particular the two-point resistance of an internal face splits the distance between the two cell centres at the actual face position rather than in the middle, which keeps the scheme exact on graded meshes even when the conductivity jumps from one cell to the next.</p>
 <p>A useful helper for a mildly stretched mesh (first cell <code>ratio</code> times wider than the last) is in the test suite at <code>tests/test_graded_mesh.py</code>; copy the four-line <code>graded_faces()</code> function:</p>
 <div class="sourceCode" id="cb18"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="kw">def</span> graded_faces(lower, upper, n, ratio<span class="op">=</span><span class="fl">1.5</span>):</span>
 <span id="cb18-2"><a href="#cb18-2" aria-hidden="true" tabindex="-1"></a>    widths <span class="op">=</span> np.linspace(ratio, <span class="fl">1.0</span>, n)</span>
@@ -907,12 +921,12 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 </section>
 <section id="axisymmetricmesh-2-d-r-z" class="level3">
 <h3>5.4 <code>AxisymmetricMesh</code> — 2-D (r, z)</h3>
-<p>When the solution does not depend on θ, the problem reduces to a 2-D (r, z) field. <code>AxisymmetricMesh</code> exposes exactly that, so the solver sees shape <code>(nr, nz)</code> with r on axis 0 and z on axis 1, and the per-radian geometry is integrated analytically.</p>
+<p>When the solution does not depend on θ, the problem reduces to a 2-D (r, z) field. <code>AxisymmetricMesh</code> exposes exactly that, so the solver sees shape <code>(nr, nz)</code> with r on axis 0 and z on axis 1, and the per-radian geometry is integrated analytically. The radial conductances use the same coordinate-integrated (logarithmic) resistance as the cylindrical mesh, so a radial temperature profile is reproduced exactly on any radial grading.</p>
 <div class="sourceCode" id="cb21"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb21-1"><a href="#cb21-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.mesh <span class="im">import</span> AxisymmetricMesh</span>
 <span id="cb21-2"><a href="#cb21-2" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb21-3"><a href="#cb21-3" aria-hidden="true" tabindex="-1"></a>ax <span class="op">=</span> AxisymmetricMesh(bounds<span class="op">=</span>((<span class="fl">0.01</span>, <span class="fl">0.05</span>), (<span class="fl">0.0</span>, <span class="fl">0.2</span>)), cells<span class="op">=</span>(<span class="dv">20</span>, <span class="dv">10</span>))</span>
 <span id="cb21-4"><a href="#cb21-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(ax.shape)                            <span class="co"># (20, 10)</span></span>
-<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(ax.cell_volumes.<span class="bu">sum</span>())               <span class="co"># ≈ π (0.05² − 0.01²) × 0.2</span></span></code></pre></div>
+<span id="cb21-5"><a href="#cb21-5" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(ax.cell_volumes.<span class="bu">sum</span>())               <span class="co"># per radian: 0.5 (0.05² − 0.01²) × 0.2</span></span></code></pre></div>
 <p>Axisymmetric cases are the cheapest realistic geometry the toolkit has: one 20 × 10 solve is 200 unknowns instead of 20 × 16 × 10 = 3,200.</p>
 <p>A worked annulus:</p>
 <div class="sourceCode" id="cb22"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb22-1"><a href="#cb22-1" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.fvm.control_volume <span class="im">import</span> ControlVolume</span>
@@ -947,29 +961,29 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <p>Material data goes into <code>ConductionProblem(conductivity=…, density=…, specific_heat=…)</code>. Each may be:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>Form</th>
 <th>Meaning</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>a float</td>
 <td>constant over the mesh</td>
 </tr>
-<tr class="even">
+<tr>
 <td>an array shaped <code>cv.shape</code></td>
 <td>cell-by-cell (a tabulated field)</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>ConstantProperty(value)</code></td>
 <td>explicit constant</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>TabulatedProperty(temperatures, values)</code></td>
 <td>piecewise-linear <code>f(T)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>CallableProperty(function)</code></td>
 <td>arbitrary <code>f(T)</code></td>
 </tr>
@@ -1039,34 +1053,34 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <col style="width: 33%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Class</th>
 <th>Physical meaning</th>
 <th>Enters the system as</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>PrescribedTemperature(axis, side, temperature)</code></td>
 <td>Dirichlet: face held at T</td>
 <td>conductance × T_b on the RHS</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Convection(axis, side, h, T_inf)</code></td>
 <td>Robin: q = h (T_inf − T_face) inward</td>
 <td>series conductance with conduction</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>HeatFlux(axis, side, inward_heat_flux)</code></td>
 <td>Neumann: prescribed inward flux [W/m²]</td>
 <td>RHS only</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Insulated(axis, side)</code></td>
 <td>adiabatic</td>
 <td>nothing</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>Radiation(axis, side, emissivity, T_inf)</code></td>
 <td>linearised εσ(T_inf⁴ − T_s⁴)</td>
 <td>linearised conductance, refreshed per Picard sweep</td>
@@ -1115,10 +1129,10 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="co"># emissivity 0.8, ambient 300 K, default σ = 5.670374419e-8 W/(m² K⁴)</span></span>
 <span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>Radiation(<span class="dv">0</span>, <span class="st">&quot;upper&quot;</span>, <span class="fl">0.8</span>, <span class="fl">300.0</span>)</span>
 <span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>Radiation(<span class="dv">0</span>, <span class="st">&quot;upper&quot;</span>, emissivity<span class="op">=</span><span class="kw">lambda</span> t: <span class="fl">0.8</span>, ambient_temperature<span class="op">=</span><span class="fl">300.0</span>)</span></code></pre></div>
-<p>The net flux εσ(T_inf⁴ − T_s⁴) is linearised about the current surface temperature <code>T_s</code> on every Picard sweep:</p>
-<pre><code>h_rad = ε σ (T_inf² + T_s²)(T_inf + T_s)</code></pre>
-<p>and enters as <code>h_rad A</code> in series with the conduction resistance, exactly like <code>Convection</code>. At convergence the linearised flux reproduces the nonlinear one to tolerance.</p>
-<p><code>emissivity</code> must be in [0, 1]; the constructor validates it. The object accepts an optional <code>surface_temperature</code> dict on <code>assemble_boundary_inputs</code>, but the <code>ConductionProblem</code> drivers feed it automatically from the Picard iterate — you never pass it yourself in the normal API.</p>
+<p>The net flux εσ(T_inf⁴ − T_face⁴) is linearised about the true face temperature <code>T_face</code> on every Picard sweep:</p>
+<pre><code>h_rad = ε σ (T_inf² + T_face²)(T_inf + T_face)</code></pre>
+<p>and enters as <code>h_rad A</code> in series with the conduction resistance, exactly like <code>Convection</code>. Before every assembly the local surface balance <code>G_c (T_cell − T_face) = ε σ (T_face⁴ − T_inf⁴)</code> is solved for <code>T_face</code> (a few vectorised Newton iterations) from the adjacent cell temperature, so at convergence the linearised flux reproduces the nonlinear one exactly — the radiating surface is treated at the face, not at the cell centre.</p>
+<p><code>emissivity</code> must be in [0, 1]; the constructor validates it. The object accepts an optional <code>surface_temperature</code> dict on <code>assemble_boundary_inputs</code> (the temperature of the cell adjacent to the face), but the <code>ConductionProblem</code> drivers feed it automatically from the Picard iterate — you never pass it yourself in the normal API.</p>
 <p>A complete radiation-cooled plate (<a class="xref" href="#worked-radiation-balance">§9.4</a>) shows the full picture.</p>
 </section>
 <section id="mixed-conditions-a-complete-example" class="level3">
@@ -1153,24 +1167,24 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <col style="width: 33%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Method</th>
 <th>Return</th>
 <th>Used when</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>conductances(cv, conductivity, time=None)</code></td>
 <td>dict <code>{(axis, side): array}</code></td>
 <td>the BC contributes a conductance</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>temperature_field(cv, time=None)</code></td>
 <td>array (scalar/face)</td>
 <td>the BC contributes a temperature</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>flux_field(cv, time=None)</code></td>
 <td>array (scalar/face)</td>
 <td>the BC contributes a flux</td>
@@ -1222,7 +1236,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <h3>8.2 <code>theta</code> and stability</h3>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>theta</th>
 <th>Scheme</th>
 <th>Order</th>
@@ -1230,19 +1244,19 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>1.0</code></td>
 <td>backward Euler</td>
 <td>1</td>
 <td>unconditional</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>0.5</code></td>
 <td>Crank-Nicolson</td>
 <td>2</td>
 <td>unconditional</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>0.0</code></td>
 <td>forward Euler (explicit)</td>
 <td>1</td>
@@ -1250,7 +1264,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 </tr>
 </tbody>
 </table>
-<p>For <code>theta &lt; 0.5</code>, the step is checked against the explicit stability limit; a too-large step is <strong>rejected</strong> with a message naming the permitted <code>dt</code>. You can never silently diverge:</p>
+<p>For <code>theta &lt; 0.5</code>, the step is checked against the explicit stability limit; a too-large step is <strong>rejected</strong> with a message naming the permitted <code>dt</code>. This guard is active in <code>solve()</code> and in <code>advance()</code> alike — you can never silently diverge:</p>
 <div class="sourceCode" id="cb36"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a><span class="cf">try</span>:</span>
 <span id="cb36-2"><a href="#cb36-2" aria-hidden="true" tabindex="-1"></a>    problem.solve(dt<span class="op">=</span><span class="fl">100.0</span>, n_steps<span class="op">=</span><span class="dv">2</span>, initial_temperature<span class="op">=</span><span class="fl">300.0</span>, theta<span class="op">=</span><span class="fl">0.0</span>)</span>
 <span id="cb36-3"><a href="#cb36-3" aria-hidden="true" tabindex="-1"></a><span class="cf">except</span> <span class="pp">ValueError</span> <span class="im">as</span> exc:</span>
@@ -1276,8 +1290,8 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <p>Properties of <code>advance</code>:</p>
 <ul>
 <li><code>times</code> must be strictly increasing with at least two entries; the step size may vary from step to step.</li>
-<li>Boundary values and the source are evaluated <strong>at the end of each interval</strong> (the backward-Euler convention). A <code>PrescribedTemperature</code> therefore sees the value at <code>t = times[k+1]</code> for the step from k to k+1.</li>
-<li>The LU factor is reused as long as the <em>operator</em> is unchanged — a time-dependent ambient temperature or heat flux keeps the same factor, and a time-dependent Dirichlet value does too. Only a changing conductance set (a time-dependent <code>h</code>, a time-dependent k, a recovering mesh) triggers a refactor.</li>
+<li>Boundary values and the source are evaluated at <strong>both ends of each interval</strong> and weighted by the theta scheme, so <code>theta=0.5</code> keeps its second-order accuracy when the data vary in time. With <code>theta=1.0</code> (backward Euler) they enter at <code>t = times[k+1]</code>, the end of the interval; the operator and source of the old level are carried over from the previous step, so each step needs exactly one new assembly.</li>
+<li>The LU factor is reused as long as the <em>operator</em> is unchanged — a time-dependent ambient temperature or heat flux keeps the same factor, and a time-dependent Dirichlet value does too. Only a changing conductance set (a time-dependent <code>h</code>, a time-dependent k, a recovering mesh) triggers a refactor. The operator is compared exactly, and step sizes that differ from the previous one only by floating-point noise (as <code>np.linspace</code> produces) also keep the factor.</li>
 <li><code>volumetric_heat_generation</code> may be <code>q(cv, t)</code> and is re-evaluated at each step.</li>
 </ul>
 </section>
@@ -1395,21 +1409,21 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <col style="width: 50%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Value</th>
 <th>Effect</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>"all"</code> (default)</td>
 <td>store every step; <code>snapshot_steps is None</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td>integer <code>k ≥ 2</code></td>
 <td>store <code>k</code> evenly spaced snapshots including initial and final</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>sequence of indices</td>
 <td>store exactly those; must include <code>0</code> and <code>n_steps</code></td>
 </tr>
@@ -1584,29 +1598,29 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <col style="width: 33%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Method</th>
 <th>Requires</th>
 <th>Notes</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>cg</code></td>
 <td>SPD matrix</td>
 <td>natural choice: the conduction matrix is SPD once every connected component has a Dirichlet or Robin condition</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>minres</code></td>
 <td>symmetric</td>
 <td>for symmetric indefinite the CG proof does not apply</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>gmres</code></td>
 <td>general</td>
 <td>robust to nonsymmetry; can stall on hard systems without a preconditioner</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>bicgstab</code></td>
 <td>general</td>
 <td>cheap matvecs, irregular residual norm</td>
@@ -1701,10 +1715,10 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <p>Helper signatures:</p>
 <ul>
 <li><code>internal_face_heat_rate(cv, temperature, conductivity, axis)</code> — positive from lower-index cell to higher-index cell.</li>
-<li><code>boundary_face_heat_rate(cv, temperature, boundary_temperature,   conductivity, axis, side)</code> — positive inward.</li>
+<li><code>boundary_face_heat_rate(cv, temperature, boundary_temperature, conductivity, axis, side)</code> — positive inward.</li>
 <li><code>boundary_heat_flux_rate(cv, inward_heat_flux, axis, side)</code>.</li>
 <li><code>periodic_face_heat_rate(cv, temperature, conductivity, axis)</code> — positive from the last cell to the first.</li>
-<li><code>cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None,   periodic_heat_rates=None)</code> → ndarray of shape <code>cv.shape</code>.</li>
+<li><code>cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None, periodic_heat_rates=None)</code> → ndarray of shape <code>cv.shape</code>.</li>
 </ul>
 <hr />
 </section>
@@ -1725,7 +1739,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <ul>
 <li><code>observed_order(fine, medium, coarse, r21=2.0, r32=None)</code> — <code>p</code> from <code>ln((f_3 − f_2)/(f_2 − f_1)) / ln r</code>. <code>r21</code> is <code>h_medium/h_fine</code>; <code>r32</code> defaults to <code>r21</code>.</li>
 <li><code>richardson_extrapolation(fine, coarse, order, r=2.0)</code> — <code>value = fine + (fine − coarse)/(r^p − 1)</code>.</li>
-<li><code>grid_convergence_index(fine, medium, coarse, *, r21=2.0, r32=None,   safety_factor=1.25)</code> → <code>GridConvergenceResult(observed_order,   extrapolated, gci_fine, gci_medium, asymptotic_ratio, refinement_fine,   refinement_coarse)</code>. <code>safety_factor</code> is 1.25 for three or more grids (the default) and 3.0 for a two-grid estimate. The GCI values are relative fractions of the corresponding grid value.</li>
+<li><code>grid_convergence_index(fine, medium, coarse, *, r21=2.0, r32=None, safety_factor=1.25)</code> → <code>GridConvergenceResult(observed_order, extrapolated, gci_fine, gci_medium, asymptotic_ratio, refinement_fine, refinement_coarse)</code>. <code>safety_factor</code> is 1.25 for three or more grids (the default) and 3.0 for a two-grid estimate. The GCI values are relative fractions of the corresponding grid value.</li>
 </ul>
 <section id="a-real-study-with-the-toolkit" class="level3">
 <h3>13.1 A real study with the toolkit</h3>
@@ -1853,7 +1867,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <p>Measured with <code>solve_transient_conduction_steps</code>, direct solver, uniform Cartesian, Dirichlet all round. “Per step” excludes the one-off LU factorisation.</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>Mesh</th>
 <th>Unknowns</th>
 <th>Per step</th>
@@ -1863,7 +1877,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>40×40</td>
 <td>1,600</td>
 <td>0.24 ms</td>
@@ -1871,7 +1885,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <td>0.16 M</td>
 <td>2 MB</td>
 </tr>
-<tr class="even">
+<tr>
 <td>80×80</td>
 <td>6,400</td>
 <td>1.05 ms</td>
@@ -1879,7 +1893,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <td>0.6 M</td>
 <td>7 MB</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>160×160</td>
 <td>25,600</td>
 <td>11.5 ms</td>
@@ -1887,7 +1901,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <td>1.4 M</td>
 <td>17 MB</td>
 </tr>
-<tr class="even">
+<tr>
 <td>200×200</td>
 <td>40,000</td>
 <td>18.3 ms</td>
@@ -1895,7 +1909,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <td>3.5 M</td>
 <td>42 MB</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>300×300</td>
 <td>90,000</td>
 <td>44 ms</td>
@@ -1903,7 +1917,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <td>7.9 M</td>
 <td>95 MB</td>
 </tr>
-<tr class="even">
+<tr>
 <td>400×400</td>
 <td>160,000</td>
 <td>67 ms</td>
@@ -1963,29 +1977,29 @@ if __name__ == &quot;__main__&quot;:
 <p>1-D transient slab, square-wave initial condition, both faces at 400 K, θ = 0.5, dt = 0.02 s, T = 20 s, against the Fourier series:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>nx</th>
 <th>max error [K]</th>
 <th>order</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>10</td>
 <td>4.870</td>
 <td>–</td>
 </tr>
-<tr class="even">
+<tr>
 <td>40</td>
 <td>0.2644</td>
 <td>2.02</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>160</td>
 <td>0.01648</td>
 <td>2.00</td>
 </tr>
-<tr class="even">
+<tr>
 <td>320</td>
 <td>0.004116</td>
 <td>2.00</td>
@@ -1999,7 +2013,7 @@ if __name__ == &quot;__main__&quot;:
 <p>Lumped capacitance (one cell), exact exponential, T = 1 s:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>dt [s]</th>
 <th>backward Euler error</th>
 <th>order</th>
@@ -2008,35 +2022,35 @@ if __name__ == &quot;__main__&quot;:
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>0.2</td>
 <td>2.141</td>
 <td>–</td>
 <td>5.082e-2</td>
 <td>–</td>
 </tr>
-<tr class="even">
+<tr>
 <td>0.1</td>
 <td>1.104</td>
 <td>0.95</td>
 <td>1.268e-2</td>
 <td>2.00</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>0.05</td>
 <td>0.5611</td>
 <td>0.98</td>
 <td>3.170e-3</td>
 <td>2.00</td>
 </tr>
-<tr class="even">
+<tr>
 <td>0.025</td>
 <td>0.2829</td>
 <td>0.99</td>
 <td>7.923e-4</td>
 <td>2.00</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>0.0125</td>
 <td>0.1420</td>
 <td>0.99</td>
@@ -2051,29 +2065,29 @@ if __name__ == &quot;__main__&quot;:
 <p><strong>T3 — 1-D transient conduction, sinusoidal boundary.</strong> Bar 0.1 m, k = 35, ρ = 7200, c_p = 440.5; T(0,t) = 0, T(L,t) = 100 sin(πt/40) °C; reference <strong>36.6 °C at x = 0.08 m, t = 32 s</strong>, Crank–Nicolson dt = 0.01 s:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>nx</th>
 <th>T at x=0.08 [°C]</th>
 <th>relative error</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>20</td>
 <td>36.423</td>
 <td>0.48 %</td>
 </tr>
-<tr class="even">
+<tr>
 <td>40</td>
 <td>36.558</td>
 <td>0.11 %</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>80</td>
 <td>36.593</td>
 <td>0.02 %</td>
 </tr>
-<tr class="even">
+<tr>
 <td>160</td>
 <td>36.602</td>
 <td>0.01 %</td>
@@ -2084,29 +2098,29 @@ if __name__ == &quot;__main__&quot;:
 <p><strong>T4 — 2-D steady conduction with convection.</strong> Plate 0.6 × 1.0 m, k = 52, bottom 100 °C, left insulated, top/right h = 750 to 0 °C; reference <strong>18.25 °C at (0.6, 0.2) m</strong>:</p>
 <table>
 <thead>
-<tr class="header">
+<tr>
 <th>nx × ny</th>
 <th>T [°C]</th>
 <th>relative error</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td>30 × 60</td>
 <td>18.2780</td>
 <td>0.153 %</td>
 </tr>
-<tr class="even">
+<tr>
 <td>60 × 120</td>
 <td>18.2598</td>
 <td>0.054 %</td>
 </tr>
-<tr class="odd">
+<tr>
 <td>120 × 240</td>
 <td>18.2553</td>
 <td>0.029 %</td>
 </tr>
-<tr class="even">
+<tr>
 <td>240 × 480</td>
 <td>18.2541</td>
 <td>0.023 %</td>
@@ -2149,29 +2163,29 @@ if __name__ == &quot;__main__&quot;:
 <col style="width: 33%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Class</th>
 <th>Constructor</th>
 <th>Geometry</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>CartesianMesh</code></td>
 <td><code>(bounds, cells, periodic_axes=None, face_positions=None)</code></td>
 <td>x / x,y / x,y,z</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>CylindricalMesh</code></td>
 <td><code>(bounds, cells, face_positions=None)</code></td>
 <td>r, θ, z (θ periodic)</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>SphericalMesh</code></td>
 <td><code>(bounds, cells, face_positions=None)</code></td>
 <td>r, θ, φ (φ periodic)</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>AxisymmetricMesh</code></td>
 <td><code>(bounds, cells, face_positions=None)</code></td>
 <td>r, z (2-D)</td>
@@ -2192,29 +2206,29 @@ if __name__ == &quot;__main__&quot;:
 <col style="width: 50%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Class</th>
 <th>Constructor</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>PrescribedTemperature</code></td>
 <td><code>(axis, side, temperature)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Convection</code></td>
 <td><code>(axis, side, heat_transfer_coefficient, ambient_temperature)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>HeatFlux</code></td>
 <td><code>(axis, side, inward_heat_flux)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Insulated</code></td>
 <td><code>(axis, side)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>Radiation</code></td>
 <td><code>(axis, side, emissivity, ambient_temperature, sigma=5.670374419e-8)</code></td>
 </tr>
@@ -2230,25 +2244,25 @@ if __name__ == &quot;__main__&quot;:
 <col style="width: 50%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Object</th>
 <th>Constructor</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>ConstantProperty</code></td>
 <td><code>(value, name='property', positive=True)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>TabulatedProperty</code></td>
 <td><code>(temperatures, values, name='property', positive=True)</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>CallableProperty</code></td>
 <td><code>(function, name='property', positive=True)</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Material</code></td>
 <td><code>(conductivity, density, specific_heat, name=None)</code></td>
 </tr>
@@ -2267,7 +2281,8 @@ if __name__ == &quot;__main__&quot;:
 
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver=&quot;direct&quot;,
-         solver_options=None, permc_spec=None)
+         solver_options=None, permc_spec=None, picard_tolerance=1e-8,
+         picard_max_iterations=100)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,
@@ -2446,79 +2461,79 @@ plot_temperature_slices(mesh, result, step, *, xy_index=None, xz_index=None,
 <col style="width: 33%" />
 </colgroup>
 <thead>
-<tr class="header">
+<tr>
 <th>Message (abbreviated)</th>
 <th>Cause</th>
 <th>Fix</th>
 </tr>
 </thead>
 <tbody>
-<tr class="odd">
+<tr>
 <td><code>Boundary temperature is callable but no time was supplied</code></td>
 <td>used <code>solve()</code>/<code>solve_steady()</code> with a callable BC</td>
 <td>use <code>advance()</code> (or <code>advance_adaptive()</code>), which evaluates time</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>PrescribedTemperature.temperature is time-dependent; a steady solve needs constant boundary data</code></td>
 <td><code>solve_steady()</code> with a callable BC</td>
 <td>pass a constant, or use <code>advance()</code> to a large time</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>Boundary condition PrescribedTemperature on axis 0 (lower): axis 0 is periodic…</code></td>
 <td>BC on a periodic axis</td>
 <td>remove the condition; the seam is connected internally</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>theta=0.0 with dt=100.0 exceeds the explicit stability limit; use dt &lt;= …</code></td>
 <td>explicit step too large</td>
 <td>reduce <code>dt</code> or use <code>theta ≥ 0.5</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>Volumetric heat generation must have shape (…)</code> / <code>must be finite</code></td>
 <td>wrong-shaped or NaN source array</td>
 <td>reshape to <code>cv.shape</code>, check for NaN</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>Conductivity must be scalar or have shape (…)</code></td>
 <td>array property shape mismatch</td>
 <td>match <code>cv.shape</code> or pass a scalar</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>contact_resistance must be a dict {axis: R_contact} or None</code></td>
 <td>passed a scalar or array directly</td>
 <td>wrap in <code>{axis: value}</code></td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>contact_resistance for axis 0 must be scalar or have shape (…)</code></td>
 <td>array length != internal faces of that axis</td>
 <td><code>len = cells[axis] − 1</code> or the full face slice shape</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>The steady Picard iteration did not converge within …</code></td>
 <td>strong nonlinearity, too few sweeps</td>
 <td>raise <code>picard_max_iterations</code>, shrink the step in transient runs</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>… did not converge …</code> (RuntimeError from <code>advance_adaptive</code>)</td>
 <td>Picard failed on a trial step</td>
 <td>reduce <code>dt0</code>/<code>dt_max</code>, raise <code>picard_max_iterations</code></td>
 </tr>
-<tr class="odd">
+<tr>
 <td>Direct solver <code>RuntimeError</code>/singular-warning</td>
 <td>connected component with <strong>no</strong> Dirichlet or Robin BC</td>
 <td>add a <code>PrescribedTemperature</code>/<code>Convection</code>, or replace the pure-Neumann steady problem with a transient one</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>initial_temperature must match the control-volume shape</code></td>
 <td>array of wrong shape</td>
 <td>use <code>np.full(cv.shape, T0)</code> or a scalar</td>
 </tr>
-<tr class="odd">
+<tr>
 <td><code>times must be strictly increasing</code></td>
 <td>duplicated or decreasing times</td>
 <td>sort / de-duplicate the array</td>
 </tr>
-<tr class="even">
+<tr>
 <td><code>store_steps</code> snapshot error</td>
 <td>a sequence that omits 0 or <code>n_steps</code></td>
 <td>include both endpoints</td>

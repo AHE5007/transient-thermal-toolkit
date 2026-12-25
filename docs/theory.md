@@ -20,14 +20,20 @@ resistance between the two cell centres. For an internal face
 
     G_f = A_f / (d_Pf / k_P + d_Nf / k_N)
 
-which in a uniform mesh reduces to k A_f / dx.
+which in a uniform mesh reduces to k A_f / dx. The distances d_Pf and d_Nf
+are the actual distances from the face to each of the two cell centres, so on
+a graded mesh the resistance splits at the face position rather than halfway
+between the centres.
 
-In the radial direction of a cylinder or a sphere the resistance is
-integrated analytically between the cell centres, because the area varies
-with r:
+In the radial direction of a cylinder, an axisymmetric (r, z) mesh or a sphere the
+resistance is integrated analytically between the cell centres, because the
+area varies with r:
 
-- cylinder: R = r_f ln(r_f / r_P) / (k A_f)
+- cylinder / axisymmetric: R = r_f ln(r_f / r_P) / (k A_f)
 - sphere:   R = r_f^2 (1 / r_P - 1 / r_f) / (k A_f)
+
+The axisymmetric mesh stores its geometry per radian; the full 2*pi factor
+cancels in every conductance and in the cell balance.
 
 At a boundary face the neighbouring state is either a prescribed
 temperature, in which case the same conductance multiplies (T_b - T_P), or a
@@ -37,14 +43,18 @@ prescribed heat flux, which enters the right-hand side as q A_f.
 
 The semi-discrete system is written C dT/dt + K T = b, where K is the
 steady conduction operator and b holds the sources and boundary data.
-A theta scheme weights K between the old and the new time level:
+A theta scheme weights both between the old and the new time level:
 
-    (C/dt + theta K) T_new = C/dt T_old - (1 - theta) K T_old + b
+    (C/dt + theta K_new) T_new
+        = C/dt T_old - (1 - theta) K_old T_old + theta b_new + (1 - theta) b_old
 
-- theta = 1 is backward Euler: first order, unconditionally stable.
-- theta = 0.5 is Crank-Nicolson: second order, unconditionally stable, but
+- theta = 1 is backward Euler: first order, unconditionally stable; the
+  data enter at the end of the interval.
+- theta = 0.5 is Crank-Nicolson: second order — including when the
+  boundary data or the source vary in time — unconditionally stable, but
   it can oscillate when a boundary temperature jumps abruptly.
-- theta = 0 is forward Euler: explicit and conditionally stable.
+- theta = 0 is forward Euler: explicit and conditionally stable; a step
+  beyond the explicit stability limit is rejected with an error.
 
 For constant data the matrix does not depend on the time level, so the
 multi-step driver factorises it once and reuses the LU factors. For a
@@ -94,15 +104,23 @@ temperature are refreshed on every trial step.  The nonlinearity enters
 only through the face conductances, so the linear operator is reassembled
 each sweep but nothing else in the finite-volume discretisation changes.
 
-A radiation boundary ``q = eps sigma (T_inf^4 - T_s^4)`` is linearised about
-the surface temperature supplied by the current Picard iterate,
+A radiation boundary ``q = eps sigma (T_inf^4 - T_face^4)`` is linearised
+about the true face temperature,
 
-    h_rad = eps sigma (T_inf^2 + T_s^2) (T_inf + T_s),
+    h_rad = eps sigma (T_inf^2 + T_face^2) (T_inf + T_face),
 
 and the face conductance places ``h_rad A`` in series with the conduction
-resistance to the face, exactly like :class:`Convection`.  The linearised
-flux is exact at convergence.  Because the atmosphere is a ``T_inf``
-temperature field, the same condition also accepts time-dependent data.
+resistance to the face, exactly like :class:`Convection`.  The supplied
+value is the temperature of the cell adjacent to the face (what the outer
+iteration provides); the face temperature itself follows from the local
+surface balance
+
+    G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4),
+
+which is solved by a few vectorised Newton iterations before every
+assembly.  The linearised flux is therefore exact at convergence.  Because
+the atmosphere is a ``T_inf`` temperature field, the same condition also
+accepts time-dependent data.
 
 ## 7. Grid convergence and adaptive stepping
 
