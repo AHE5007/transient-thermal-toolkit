@@ -222,20 +222,40 @@ def test_picard_tolerance_and_iteration_cap_are_validated():
 def test_radiation_linearisation_at_a_surface():
     cv = slab(nx=1)
     sigma = 5.670374419e-8
-    condition = Radiation(0, "upper", 0.8, 300.0, sigma=sigma)
+    emissivity = 0.8
+    ambient = 300.0
+    cell_temperature = 500.0
+    condition = Radiation(0, "upper", emissivity, ambient, sigma=sigma)
 
     conductances, temperatures, _ = assemble_boundary_inputs(
-        cv, 15.0, [condition], surface_temperature={(0, "upper"): 500.0}
+        cv, 15.0, [condition], surface_temperature={(0, "upper"): cell_temperature}
     )
 
     surface = cv.face_areas[0][-1]
     conduction = 2.0 * 15.0 / 0.1 * surface
-    h_rad = 0.8 * sigma * (300.0**2 + 500.0**2) * (300.0 + 500.0)
+
+    # The supplied 500 K is the temperature of the cell adjacent to the
+    # face; the true face temperature follows from the local balance
+    # G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4).
+    from scipy.optimize import brentq
+
+    face_temperature = brentq(
+        lambda t: conduction * (cell_temperature - t)
+        - emissivity * sigma * (t**4 - ambient**4),
+        ambient,
+        cell_temperature,
+    )
+    h_rad = (
+        emissivity
+        * sigma
+        * (ambient**2 + face_temperature**2)
+        * (ambient + face_temperature)
+    )
     convection = h_rad * surface
     expected = conduction * convection / (conduction + convection)
 
     np.testing.assert_allclose(conductances[(0, "upper")], expected)
-    np.testing.assert_allclose(temperatures[(0, "upper")], 300.0)
+    np.testing.assert_allclose(temperatures[(0, "upper")], ambient)
 
 
 def test_radiation_steady_balances_conduction_and_radiation():
@@ -253,11 +273,67 @@ def test_radiation_steady_balances_conduction_and_radiation():
     )
 
     temperature = problem.solve_steady()
-    q_radiation = epsilon * sigma * (temperature[-1] ** 4 - 300.0**4)
+
+    # The converged solution satisfies the discrete balance exactly, at
+    # the radiating FACE: find its temperature from the half-cell
+    # conduction balance and check the fluxes against it.
+    from scipy.optimize import brentq
+
+    half_cell = 15.0 / (0.01 / 40)
+    face_temperature = brentq(
+        lambda t: half_cell * (temperature[-1] - t)
+        - epsilon * sigma * (t**4 - 300.0**4),
+        300.0,
+        temperature[-1],
+    )
+    q_radiation = epsilon * sigma * (face_temperature**4 - 300.0**4)
     q_conduction = 15.0 * (temperature[-2] - temperature[-1]) / (0.01 / 20)
 
-    assert q_radiation == pytest.approx(q_conduction, rel=1e-3)
+    assert q_radiation == pytest.approx(q_conduction, rel=1e-8)
     assert temperature[-1] < temperature[0]
+
+
+def test_radiation_steady_reproduces_the_exact_linear_profile():
+    # 1-D slab, prescribed temperature on one side, radiation on the other.
+    # The exact continuum solution is linear, so with the surface balance
+    # exact at the fixed point the discrete solution must reproduce it to
+    # machine precision on any mesh.
+    from scipy.optimize import brentq
+
+    sigma = 5.670374419e-8
+    length, epsilon = 1.0, 0.9
+    T_left, T_inf = 1000.0, 300.0
+
+    q = None
+    errors = []
+
+    for nx in (20, 40):
+        cv = slab(nx=nx, length=length)
+        problem = ConductionProblem(
+            cv,
+            conductivity=1.0,
+            density=1.0,
+            specific_heat=1.0,
+            boundary_conditions=[
+                PrescribedTemperature(0, "lower", T_left),
+                Radiation(0, "upper", epsilon, T_inf),
+            ],
+        )
+
+        temperature = problem.solve_steady(picard_tolerance=1e-12)
+
+        if q is None:
+            face_temperature = brentq(
+                lambda t: (T_left - t) / length - epsilon * sigma * (t**4 - T_inf**4),
+                T_inf,
+                T_left,
+            )
+            q = (T_left - face_temperature) / length
+
+        x = cv.mesh.cell_centers[0]
+        errors.append(float(np.max(np.abs(temperature - (T_left - q * x)))))
+
+    assert max(errors) < 1e-8
 
 
 def test_radiation_transient_cools_a_plate():

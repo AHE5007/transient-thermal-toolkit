@@ -677,21 +677,25 @@ Radiation(0, "upper", 0.8, 300.0)
 Radiation(0, "upper", emissivity=lambda t: 0.8, ambient_temperature=300.0)
 ```
 
-The net flux εσ(T_inf⁴ − T_s⁴) is linearised about the current surface
-temperature `T_s` on every Picard sweep:
+The net flux εσ(T_inf⁴ − T_face⁴) is linearised about the true face
+temperature `T_face` on every Picard sweep:
 
 ```
-h_rad = ε σ (T_inf² + T_s²)(T_inf + T_s)
+h_rad = ε σ (T_inf² + T_face²)(T_inf + T_face)
 ```
 
 and enters as `h_rad A` in series with the conduction resistance, exactly
-like `Convection`. At convergence the linearised flux reproduces the
-nonlinear one to tolerance.
+like `Convection`. Before every assembly the local surface balance
+`G_c (T_cell − T_face) = ε σ (T_face⁴ − T_inf⁴)` is solved for `T_face`
+(a few vectorised Newton iterations) from the adjacent cell temperature,
+so at convergence the linearised flux reproduces the nonlinear one exactly
+— the radiating surface is treated at the face, not at the cell centre.
 
 `emissivity` must be in [0, 1]; the constructor validates it. The object
-accepts an optional `surface_temperature` dict on `assemble_boundary_inputs`,
-but the `ConductionProblem` drivers feed it automatically from the Picard
-iterate — you never pass it yourself in the normal API.
+accepts an optional `surface_temperature` dict on `assemble_boundary_inputs`
+(the temperature of the cell adjacent to the face), but the
+`ConductionProblem` drivers feed it automatically from the Picard iterate —
+you never pass it yourself in the normal API.
 
 A complete radiation-cooled plate (§9.4) shows the full picture.
 

@@ -104,15 +104,23 @@ temperature are refreshed on every trial step.  The nonlinearity enters
 only through the face conductances, so the linear operator is reassembled
 each sweep but nothing else in the finite-volume discretisation changes.
 
-A radiation boundary ``q = eps sigma (T_inf^4 - T_s^4)`` is linearised about
-the surface temperature supplied by the current Picard iterate,
+A radiation boundary ``q = eps sigma (T_inf^4 - T_face^4)`` is linearised
+about the true face temperature,
 
-    h_rad = eps sigma (T_inf^2 + T_s^2) (T_inf + T_s),
+    h_rad = eps sigma (T_inf^2 + T_face^2) (T_inf + T_face),
 
 and the face conductance places ``h_rad A`` in series with the conduction
-resistance to the face, exactly like :class:`Convection`.  The linearised
-flux is exact at convergence.  Because the atmosphere is a ``T_inf``
-temperature field, the same condition also accepts time-dependent data.
+resistance to the face, exactly like :class:`Convection`.  The supplied
+value is the temperature of the cell adjacent to the face (what the outer
+iteration provides); the face temperature itself follows from the local
+surface balance
+
+    G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4),
+
+which is solved by a few vectorised Newton iterations before every
+assembly.  The linearised flux is therefore exact at convergence.  Because
+the atmosphere is a ``T_inf`` temperature field, the same condition also
+accepts time-dependent data.
 
 ## 7. Grid convergence and adaptive stepping
 
