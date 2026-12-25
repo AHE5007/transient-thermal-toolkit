@@ -28,7 +28,14 @@ def test_iterative_methods_solve_spd_system(method):
     assert result.converged
     assert result.info == 0
     assert result.residual_norm < 1e-9
-    assert result.iterations == result.residual_history.size
+    if method == "gmres":
+        # GMRES always records SciPy's preconditioned residual estimates.
+        assert result.iterations == result.residual_history.size
+    else:
+        # The per-iteration residual history is opt-in; the iteration count
+        # is exact either way.
+        assert result.residual_history.size == 0
+        assert result.iterations > 0
 
 
 def test_cg_with_jacobi_preconditioner():
@@ -243,10 +250,54 @@ def test_residual_history_contains_finite_values():
         method="cg",
         rtol=1e-12,
         atol=0.0,
+        track_residual_history=True,
     )
 
     assert np.all(np.isfinite(result.residual_history))
     assert len(result.residual_history) > 0
+
+
+def test_residual_history_is_off_by_default_and_costs_no_extra_matvecs():
+    # Without tracking, CG performs (essentially) one matvec per iteration,
+    # like SciPy's own solver; tracking adds one full SpMV per iteration.
+    A = csr_matrix([
+        [4.0, 1.0],
+        [1.0, 3.0],
+    ])
+    b = np.array([1.0, 2.0])
+
+    def counting_operator():
+        count = [0]
+
+        def matvec(x):
+            count[0] += 1
+            return A @ x
+
+        return LinearOperator(A.shape, matvec=matvec, dtype=float), count
+
+    plain_operator, plain_count = counting_operator()
+    plain = solve_iterative(plain_operator, b, method="cg", rtol=1e-12)
+
+    tracked_operator, tracked_count = counting_operator()
+    tracked = solve_iterative(
+        tracked_operator, b, method="cg", rtol=1e-12,
+        track_residual_history=True,
+    )
+
+    # Same solution and iteration count with and without tracking.
+    np.testing.assert_allclose(plain.solution, tracked.solution, rtol=1e-12)
+    assert plain.iterations == tracked.iterations
+    assert plain.residual_history.size == 0
+    assert tracked.residual_history.size == plain.iterations
+    # The tracked run pays roughly twice the matvecs of the plain one.
+    assert plain_count[0] <= plain.iterations + 2
+    assert tracked_count[0] >= 2 * plain.iterations - 2
+
+
+def test_track_residual_history_must_be_a_boolean():
+    matrix, rhs, _ = spd_system()
+    with pytest.raises(TypeError, match="track_residual_history"):
+        solve_iterative(matrix, rhs, track_residual_history=1)
 
 
 def test_initial_guess_close_to_solution():
