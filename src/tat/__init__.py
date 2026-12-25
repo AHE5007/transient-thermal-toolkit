@@ -26,7 +26,7 @@ from tat.mesh.structured import (
 )
 from tat.models import AdaptiveTimeSeriesResult, ConductionProblem, PicardResult
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 __all__ = [
     "AxisymmetricMesh",

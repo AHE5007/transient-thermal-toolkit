@@ -1,4 +1,4 @@
-2D transient square-plate benchmark
+2D transient square-plate validation
 ==================================
 Geometry: 0.1 m x 0.1 m
 Mesh: 40 x 40 cells
@@ -13,3 +13,11 @@ Final-time MAE: 9.86802904e-03 K
 Final-time RMSE: 1.21679361e-02 K
 Final-time max absolute error: 2.42983625e-02 K
 Final-time min/max numerical temperature: 399.80123931 / 399.99969317 K
+
+Environment
+-----------
+Python 3.11.2
+NumPy 2.4.6
+SciPy 1.17.1
+PyAMG 5.4.1
+Linux-6.1.158+-x86_64-with-glibc2.36

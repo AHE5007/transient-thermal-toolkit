@@ -218,13 +218,13 @@ software release. Metadata live in the repository-root `CITATION.cff`
 the default branch); the intended form is:
 
 > Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
-> (Version 0.3.2) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+> (Version 0.3.3) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
 
 ```bibtex
 @software{ekrami2026tat,
   author    = {Ekrami, Amir H.},
   title     = {{Transient Thermal Analysis Toolkit (tat)}},
-  version   = {0.3.2},
+  version   = {0.3.3},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
