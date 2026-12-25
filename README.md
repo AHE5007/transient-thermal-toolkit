@@ -109,7 +109,7 @@ problem = ConductionProblem(
         Radiation(0, "upper", 0.8, 300.0),
     ],
 )
-steady = problem.solve_steady()                    # Picard fixed point
+steady = problem.solve_steady()                    # nonlinear solve (Newton by default)
 result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 adaptive = problem.advance_adaptive(20.0, 300.0, rtol=1e-3)
 ```
@@ -143,10 +143,13 @@ coefficients change from step to step.
   unchanged; `ConductionProblem.solve_steady()` for the steady problem;
   `ConductionProblem.advance_adaptive(t_end, ...)` for automatic time-step
   control from a backward-Euler / Crank-Nicolson error estimate.  All four
-  drivers run the Picard loop for a temperature-dependent `k(T)` and a
-  `Radiation` boundary.
-- Temperature-dependent conductivity ``k(T)`` (and, together with it, the
-  radiation boundary) is solved by Picard fixed-point iteration:
+  drivers run a nonlinear iteration (Picard-primed Newton by default) for
+  temperature-dependent `k(T)`/`cp(T)` and a `Radiation` boundary.
+- Temperature-dependent conductivity ``k(T)`` and specific heat ``cp(T)``
+  (the latter through the enthalpy storage form ``rho (H_new - H_old)/dt``)
+  and the radiation boundary are solved by a nonlinear iteration:
+  Picard-primed Newton with the analytic Jacobian by default, Picard
+  fixed-point with ``nonlinear_solver="picard"``;
   ``picard_tolerance`` and ``picard_max_iterations`` control the outer loop.
 - Long runs can keep only selected snapshots: ``store_steps=`` (an integer or
   a list of step indices) avoids storing the full history array, and
@@ -254,7 +257,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 551 tests passed, 1 skipped
+uv run pytest -q                    # 571 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

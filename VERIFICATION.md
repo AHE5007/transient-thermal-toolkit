@@ -268,9 +268,51 @@ face).  Run it with
 `tests/verification/test_experimental_validation.py` guards the
 reproduction at coarse resolution.
 
+### 6.5 Newton Jacobian, cp(T) enthalpy form, and the radiation area balance
+
+The nonlinear drivers use Picard-primed Newton iteration with the analytic
+Jacobian of the flux residual ``Phi(T) = K(T) T - q(T)`` (and of the mixed
+form ``K(T) U - q(T)`` needed by the theta drivers whose explicit part
+reuses the new-level operator).  Verified in
+`tests/test_nonlinear_newton.py`:
+
+- **Jacobian vs finite differences.**  ``J_Phi`` and ``J_mix`` applied to a
+  random direction agree with central finite differences of the assembled
+  residual to ~1e-8 relative (the finite-difference noise floor) on a 2-D
+  periodic mesh with contact resistance, time-dependent Dirichlet and
+  radiation data, and on a spherical mesh with radial integrated halves,
+  convection and radiation.  With constant ``k`` the Jacobian reproduces
+  the assembled operator ``K`` exactly.
+- **Newton vs Picard.**  Steady and transient (backward Euler and
+  Crank-Nicolson, through `solve`, `advance`, `advance_adaptive` and the
+  Rannacher path) solutions with ``k(T)`` and radiation agree to ~1e-11 K
+  at matched tolerance; the primed Newton iteration typically needs 2-4x
+  fewer iterations (e.g. a ``k(T)`` varying 80x over the field: 16 vs 46
+  iterations on the first backward-Euler step, where undamped Newton
+  cycles and Picard priming carries it into the basin).
+- **cp(T) enthalpy form.**  Tabulated enthalpy differences match
+  high-accuracy quadrature of the interpolant to ~1e-8 relative (the
+  tabulated integral is exact); callable ``cp(T)`` integrates by
+  Gauss-Legendre quadrature to the same accuracy.  Newton and secant-Picard
+  transient solutions agree to ~1e-12 K for tabulated and callable ``cp``,
+  and a long backward-Euler run settles on the independently computed
+  steady solution.
+
+One defect this work exposed and fixed: the radiation surface balance
+``G_c (T_cell - T_face) = eps sigma A (T_face^4 - T_inf^4)`` omitted the
+face-area factor on the radiation term, mixing W/K with W/m^2.  The error
+is invisible for unit-area faces (all 1-D tests) but corrupts the flux
+otherwise — at ``A = 0.1 m^2`` the flux was 54.5 W against the correct
+65.4 W.  A regression test now checks the flux at non-unit area against an
+independent root-find of the balance; with the factor restored the flux
+agrees to machine precision.
+
 ## 7. What is not covered
 
-- No enthalpy-form (``cp(T)``) nonlinear solve and no Newton Jacobian.
+- No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
+  a ``conductances`` method (whose temperature dependence is unknown) use
+  the Picard iteration; the analytic Jacobian covers the built-in
+  conditions and ``flux_field``-only customs.
 - No view-factor/enclosure radiation.
 - No benchmark with a contact resistance or graded mesh against a
   published reference (those are checked against internal exact solutions).

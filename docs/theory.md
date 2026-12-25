@@ -104,15 +104,37 @@ accepted without changing the library.
 ## 6. Nonlinear conductivity and radiation
 
 A temperature-dependent conductivity ``k(T)`` makes the steady balance
-nonlinear.  The solver uses Picard (fixed-point) iteration: with the
-temperature iterate ``T^(m)``, the conductances are evaluated at
-``T^(m)``, the linear system is solved for ``T^(m+1)``, and the loop stops
-when ``max |T^(m+1) - T^(m)| <= picard_tolerance``.  The same sweep is
-applied per time step for the transient problem, including in the adaptive
-stepper (``advance_adaptive``); the conductivity and the linearised surface
-temperature are refreshed on every trial step.  The nonlinearity enters
-only through the face conductances, so the linear operator is reassembled
-each sweep but nothing else in the finite-volume discretisation changes.
+nonlinear.  The drivers solve it with Picard (fixed-point) iteration —
+with the temperature iterate ``T^(m)``, the conductances are evaluated at
+``T^(m)``, the linear system is solved for ``T^(m+1)`` — accelerated by
+default with Newton iteration on the flux residual
+``Phi(T) = K(T) T - q(T)``: a few Picard sweeps prime the guess into
+Newton's basin (undamped Newton can cycle on strongly nonlinear steps),
+then damped Newton steps with the analytic Jacobian finish quadratically.
+The Jacobian follows from the two-half resistance form
+``G = 1 / (a_p/k_p + a_n/k_n + R_c)`` of every face, giving
+``dG/dT_p = G^2 a_p (dk_p/dT_p) / k_p^2`` with geometry-only coefficients
+``a_p, a_n`` (coordinate-integrated in radial directions); boundary faces
+contribute diagonal terms, radiation differentiated through its local
+surface balance.  The loop stops when
+``max |T^(m+1) - T^(m)| <= picard_tolerance``;
+``nonlinear_solver="picard"`` forces the fixed-point iteration, and a
+failed Newton phase falls back to Picard under ``"auto"``.  The same
+iteration is applied per time step for the transient problem, including in
+the adaptive stepper (``advance_adaptive``); the conductivity and the
+linearised surface temperature are refreshed on every trial step.  The
+nonlinearity enters only through the face conductances (and the storage
+term below), so the linear operator is reassembled each iteration but
+nothing else in the finite-volume discretisation changes.
+
+A temperature-dependent specific heat enters the storage term in enthalpy
+form, ``rho (H(T_new) - H(T_old)) / dt`` with ``dH/dT = cp(T)`` — exact
+for constant and tabulated ``cp``, Gauss-Legendre quadrature for
+callables.  The Newton Jacobian diagonal is ``rho cp(T_new) / dt`` and the
+Picard fallback uses the secant heat capacity
+``(H(guess) - H(old)) / (guess - old)``.  The density must stay constant:
+with ``rho(T)`` the product ``rho(T) H(T)`` would depend on the arbitrary
+enthalpy reference.
 
 A radiation boundary ``q = eps sigma (T_inf^4 - T_face^4)`` is linearised
 about the true face temperature,
@@ -125,7 +147,7 @@ value is the temperature of the cell adjacent to the face (what the outer
 iteration provides); the face temperature itself follows from the local
 surface balance
 
-    G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4),
+    G_c (T_cell - T_face) = eps sigma A (T_face^4 - T_inf^4),
 
 which is solved by a few vectorised Newton iterations before every
 assembly.  The linearised flux is therefore exact at convergence.  Because
@@ -148,9 +170,11 @@ accepts time-dependent data.
 
 - One heat-conduction equation; no phase change, no moving boundaries, no
   advection.
-- Constant rho and cp over a run.  A temperature-dependent ``k(T)`` is
-  supported, but a temperature-dependent heat capacity (the enthalpy form)
-  and the Jacobian of the nonlinear problem are not.
+- Constant density.  Temperature-dependent ``k(T)`` and ``cp(T)`` (the
+  enthalpy form) are supported with an analytic Jacobian (Picard-primed
+  Newton, Picard fallback); a temperature-dependent density is not,
+  because ``rho(T) H(T)`` would depend on the arbitrary enthalpy
+  reference.
 - A linearised radiation boundary only; no view factors or enclosure
   radiation.
 - 3-D is limited by the direct-solver fill-in, not by Python: 40^3 cells
