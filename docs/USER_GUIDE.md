@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.2 · Python ≥ 3.10 · MIT licence
+Version 0.3.3 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -160,6 +160,52 @@ layout change affects the exact shape arguments and the slicing helpers.
 
 ---
 
+### 0.4 What changed in 0.3.3
+
+The journal-readiness programme: nonlinear-solver capability,
+verification depth, and documentation honesty.  No public API was
+removed; nonlinear solves change default path (below).
+
+- **Picard-primed Newton** with the analytic flux Jacobian is now the
+  default nonlinear solver (`nonlinear_solver="auto"`): a few Picard
+  sweeps prime the iterate, Newton finishes quadratically.
+  `nonlinear_solver="picard"` restores the previous fixed-point path;
+  an explicit `"newton"` raises where the Jacobian is unavailable
+  (duck-typed `conductances` conditions, CG/MINRES).  `cp(T)` is
+  supported through the enthalpy storage form; only `density` must
+  stay temperature-independent.  The radiation boundary now solves
+  its surface balance at the face temperature, so the converged
+  fixed point satisfies the exact Stefan-Boltzmann balance.
+- **`advance()` gained Rannacher startup smoothing**
+  (`rannacher_steps=`): backward-Euler substeps over the first
+  interval damp Crank-Nicolson ringing from incompatible initial
+  data.
+- **PyAMG preconditioning** (`tat[amg]` extra,
+  `linear_solver="cg"` with `solver_options={"preconditioner":
+  "amg"}`) with mesh-independent iteration counts in 3-D, plus a
+  bundled scalability benchmark; constructed NAFEMS-type 3-D
+  steady/transient cases join T3/T4.
+- **Verification breadth**: a manufactured-solutions suite across
+  2-D/3-D Cartesian, graded, axisymmetric, cylindrical and
+  spherical geometries (VERIFICATION.md §6.10), an experimental
+  validation against published mortar-sphere cooling data (§6.4),
+  and an analysis of the adaptive BE-CN indicator showing it is a
+  heuristic controller - conservative for Crank-Nicolson at
+  resolved steps, not an error bound (§6.9).
+- **Studies**: a three-grid GCI study on NAFEMS T4 (§6.7) and an
+  electronics cold-plate application case with energy-balance
+  closure and sensitivities (§6.8).
+- **Performance**: matrix assembly reuses cached CSR sparsity
+  patterns per control volume (roughly 5x faster assembly;
+  bit-identical matrices), and the internal `models.py` drivers were
+  split into `drivers`/`nonlinear`/`adaptive` behind the same
+  facade.
+- **Documentation**: §20 rewritten as an audited limitations list;
+  new `docs/COMPARISON.md` (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL)
+  and `docs/PUBLICATION.md` (venue paths).
+
+---
+
 ## 1. Installation
 
 ### 1.1 Runtime dependencies
@@ -226,7 +272,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.2
+print(tat.__version__)                     # 0.3.3
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -243,7 +289,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.2` followed by a temperature range that has relaxed
+Expected output: `0.3.3` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 

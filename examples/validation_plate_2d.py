@@ -1,4 +1,4 @@
-"""Scientific benchmark: transient heating of a square plate.
+"""Validation case: transient heating of a square plate (FVM vs Fourier series).
 
 Model
 -----
@@ -8,9 +8,9 @@ The reference solution is the double Fourier series for a square with
 Dirichlet boundaries and a uniform initial interior temperature.
 
 Run from the project root with:
-    uv run --extra visualization python examples/benchmark_plate_2d.py
+    uv run --extra visualization python examples/validation_plate_2d.py
 
-Artifacts are written to ``results/benchmark_plate_2d/``.
+Artifacts are written to ``results/validation_plate_2d/``.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ T_FINAL = 900.0  # [s]
 N_STEPS = int(round(T_FINAL / DT))
 SERIES_MAX_MODE = 81  # highest retained odd index; 41 odd modes per direction
 
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "results" / "benchmark_plate_2d"
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "results" / "validation_plate_2d"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
@@ -211,7 +211,7 @@ fig.savefig(OUTPUT_DIR / "surface_and_center_history.png", bbox_inches="tight")
 # Save numerical data and concise validation report
 # ---------------------------------------------------------------------------
 np.savez_compressed(
-    OUTPUT_DIR / "benchmark_data.npz",
+    OUTPUT_DIR / "validation_data.npz",
     times=result.times,
     temperatures=result.temperatures,
     x=X,
@@ -221,7 +221,7 @@ np.savez_compressed(
     final_error=error,
 )
 report = (
-    "2D transient square-plate benchmark\n"
+    "2D transient square-plate validation\n"
     "==================================\n"
     f"Geometry: {L:g} m x {L:g} m\n"
     f"Mesh: {NX} x {NY} cells\n"
