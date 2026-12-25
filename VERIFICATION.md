@@ -388,6 +388,80 @@ and two orders of magnitude tighter than the 1-2 % acceptance bands
 used in section 6.2.  The fine-grid discretisation uncertainty at
 240 x 480 is GCI_fine = 0.0026 %.
 
+### 6.8 Application case: liquid-cooled electronics cold plate
+
+`examples/electronics_cold_plate.py` models a 120 x 80 x 10 mm
+aluminium 6061-T6 cold plate (k = 167 W/(m K), rho = 2700 kg/m^3,
+cp = 896 J/(kg K) - Aluminum Association data via MatWeb) dissipating
+two 30 mm x 30 mm power modules at 30 W/cm^2 each (270 W per module,
+540 W total) into a water channel under the plate (uniform
+h = 5000 W/(m^2 K) to 25 degC coolant at the bottom face, natural
+convection h = 10 W/(m^2 K) on the sides, imposed flux on the top
+face).  The modelling follows the standard pre-design treatment of
+Dietl & Vasel (Modelica Conference 2008), who replace the devices by
+heat dummies of known baseplate area over a conduction plate with
+channel convection, and quote ~100 W/cm^2 as the achievable
+baseplate-design cold-plate flux; water-channel coefficients are
+typically several thousand W/(m^2 K), so all three data choices sit
+inside published bands rather than at their extremes.  The quantity
+of interest is the peak reconstructed interface temperature under
+the modules.
+
+Mesh convergence (refinement ratio 2; the finest grid uses the
+PyAMG-preconditioned CG path of section 6.6):
+
+| grid (cells) | unknowns | T_peak [degC] |
+|---|---|---|
+| 24 x 16 x 2 | 768 | 60.793 |
+| 48 x 32 x 4 | 6,144 | 60.518 |
+| 96 x 64 x 8 | 49,152 | 60.436 |
+| 192 x 128 x 16 | 393,216 | 60.423 |
+
+| triple | p | extrapolated [degC] | GCI_fine | GCI_medium | asymptotic ratio |
+|---|---|---|---|---|---|
+| 24-48-96 | 1.74 | 60.401 | 0.072 % | 0.241 % | 0.9986 |
+| 48-96-192 | 2.62 | 60.420 | 0.005 % | 0.033 % | 0.9998 |
+
+The coarse grid carries only two cells through the plate thickness
+and is pre-asymptotic, which the first triple's order (1.74, below
+the formal 2 near the footprint-edge flux discontinuity) reflects;
+the finest triple overshoots in the other direction (2.62) as the
+successive differences collapse.  The robust statement is the
+agreement of the two independent extrapolations (60.401 vs
+60.420 degC, 0.02 K apart) and a fine-grid uncertainty below 0.1 %.
+Peak rise above coolant is 35.4 K at 540 W (0.066 K/W plate-level;
+footprint-mean rise 30.1 K, i.e. 0.11 K/W per module).
+
+Energy-balance closure: the independently reconstructed convective
+outflow (bottom face 539.72 W, sides 0.28 W) matches the imposed
+540.000 W to a relative error below 2e-13 on every grid and every
+sensitivity run - the discrete global balance is satisfied to solver
+precision, and 99.95 % of the heat leaves through the coolant face,
+vs 0.05 % through the sides.
+
+Sensitivity of T_peak on the 96 x 64 x 8 grid (rise above coolant in
+parentheses):
+
+| case | T_peak [degC] | change |
+|---|---|---|
+| base | 60.44 (35.44 K) | - |
+| k -10 % | 62.72 | +2.29 K (+6.5 % of rise) |
+| k +10 % | 58.53 | -1.91 K (-5.4 %) |
+| h -20 % | 64.00 | +3.57 K (+10.1 %) |
+| h +20 % | 57.93 | -2.50 K (-7.1 %) |
+| power +10 % | 63.98 | +3.54 K (+10.0 %, exact) |
+
+Channel-convection uncertainty dominates junction-temperature
+uncertainty, as it should: the design margin belongs on the coolant
+side, not on plate conductivity.  The +10 % power case grows the rise
+by exactly 10.0 %, as it must in a linear problem - a useful
+end-to-end linearity check on the assembly.  Deliberate
+simplifications, stated for the record: uniform imposed footprint
+flux (no device-internal spreading or TIM resistance), uniform h
+(no streamwise coolant heating or channel layout), exposed top face
+insulated, steady state.  Tests:
+`tests/verification/test_electronics_cold_plate.py`.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with

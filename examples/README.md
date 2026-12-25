@@ -153,6 +153,20 @@ VERIFICATION.md §6.7.
 uv run --extra visualization python examples/gci_study_nafems_t4.py
 ```
 
+## Application case — electronics cold plate
+
+`electronics_cold_plate.py` is a worked application (not a demo): a
+120 × 80 × 10 mm Al 6061-T6 cold plate under two 30 W/cm² power
+modules, with published material data, a four-grid GCI mesh study
+(extrapolated peak interface temperature 60.42 °C, GCI_fine = 0.005 %
+on the finest triple), global energy-balance closure at solver
+precision, and k/h sensitivity runs. See VERIFICATION.md §6.8 for the
+tables and the stated simplifications.
+
+```bash
+uv run --extra visualization --extra amg python examples/electronics_cold_plate.py
+```
+
 ## Iterative linear solvers
 
 The linear-system layer uses SciPy's sparse iterative solvers; the toolkit
