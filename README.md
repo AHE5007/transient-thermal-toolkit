@@ -158,7 +158,9 @@ coefficients change from step to step.
   solve is exact by construction.
 - Grid-convergence analysis: ``tat.gci`` provides Richardson extrapolation
   and the three-grid Grid Convergence Index (`observed_order`,
-  `grid_convergence_index`).
+  `grid_convergence_index`), exercised end-to-end on NAFEMS T4 in
+  `examples/gci_study_nafems_t4.py` (VERIFICATION.md §6.7: p ≈ 2,
+  asymptotic ratio ≈ 1, extrapolated 18.2538 °C vs published 18.25 °C).
 - Direct-solver fill-in in 3-D: the SuperLU ordering defaults to
   `MMD_AT_PLUS_A` for a 3-D mesh (roughly half the fill-in of the default
   COLAMD) and can be set explicitly with ``permc_spec=``.
@@ -260,7 +262,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 603 tests passed, 1 skipped
+uv run pytest -q                    # 607 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

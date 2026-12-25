@@ -1617,6 +1617,14 @@ pure cell-centre offset and converges at first order; a face-flux or
 interior-gradient probe converges at two. The convergence tables in §16 use
 the maximum error of the field, which is second order.
 
+A complete worked study is bundled as `examples/gci_study_nafems_t4.py`:
+the NAFEMS T4 plate on four grids (30×60 to 240×480, r = 2) with the
+surface-temperature quantity of interest analysed through
+`grid_convergence_index`. Both triples are in the asymptotic range
+(p = 1.99, asymptotic ratio 0.9997-0.9999, GCI_fine = 0.0026 % on the
+finest triple) and extrapolate to 18.2538 degC against the published
+18.25 degC. See VERIFICATION.md §6.7 for the tables.
+
 ---
 
 ## 14. Visualization

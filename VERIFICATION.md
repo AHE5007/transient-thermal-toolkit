@@ -357,6 +357,37 @@ the transient heated cube above, whose centre temperature the
 Crank-Nicolson + Rannacher solution matches to 0.05 K at 24^3 with the
 exact cube symmetry preserved to round-off.
 
+### 6.7 Three-grid GCI study on NAFEMS T4 (the toolkit's own GCI module)
+
+`examples/gci_study_nafems_t4.py` runs the NAFEMS T4 case of section 6.2
+on four systematically refined grids (r = 2) and analyses the surface
+temperature at (0.6 m, 0.2 m) with `tat.gci.grid_convergence_index`
+(safety factor 1.25).  Results are committed in
+`results/gci_study_nafems_t4/` and pinned by
+`tests/verification/test_gci_nafems_t4.py`.
+
+| grid (cells) | dx [m] | QoI [degC] | error vs 18.25 [K] |
+|---|---|---|---|
+| 30 x 60 | 0.02 | 18.277951 | +0.027951 |
+| 60 x 120 | 0.01 | 18.259849 | +0.009849 |
+| 120 x 240 | 0.005 | 18.255282 | +0.005282 |
+| 240 x 480 | 0.0025 | 18.254138 | +0.004138 |
+
+| triple (fine-medium-coarse nx) | p | extrapolated [degC] | GCI_fine | GCI_medium | asymptotic ratio |
+|---|---|---|---|---|---|
+| 120-60-30 | 1.987 | 18.25374 | 0.0106 % | 0.0418 % | 0.9997 |
+| 240-120-60 | 1.997 | 18.25376 | 0.0026 % | 0.0105 % | 0.9999 |
+
+Both triples sit in the asymptotic range: the observed order matches
+the formal second order of the scheme, and the asymptotic ratio is 1
+to within 3e-4.  The two independent Richardson extrapolations agree
+to 1.4e-5 K at a continuum estimate of 18.2538 degC, which differs from
+the published NAFEMS value 18.25 degC by 0.004 K (0.02 %) - consistent
+with the published value being quoted to three significant figures,
+and two orders of magnitude tighter than the 1-2 % acceptance bands
+used in section 6.2.  The fine-grid discretisation uncertainty at
+240 x 480 is GCI_fine = 0.0026 %.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
