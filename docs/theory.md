@@ -20,7 +20,10 @@ resistance between the two cell centres. For an internal face
 
     G_f = A_f / (d_Pf / k_P + d_Nf / k_N)
 
-which in a uniform mesh reduces to k A_f / dx.
+which in a uniform mesh reduces to k A_f / dx. The distances d_Pf and d_Nf
+are the actual distances from the face to each of the two cell centres, so on
+a graded mesh the resistance splits at the face position rather than halfway
+between the centres.
 
 In the radial direction of a cylinder, an axisymmetric (r, z) mesh or a sphere the
 resistance is integrated analytically between the cell centres, because the

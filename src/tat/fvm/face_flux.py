@@ -109,11 +109,24 @@ def internal_face_conductance(cv, conductivity, axis, *, contact_resistance=None
         resistance = resistance_p + resistance_n
 
     else:
-        # Conventional two-point resistance approximation.
+        # Two-point resistance with the exact face-to-centre distances on
+        # each side; the two halves are equal only on a uniformly spaced
+        # mesh.  The stored face distance carries any geometric stretch
+        # factor (arc lengths in curved directions), so the coordinate
+        # fractions are applied to it.
         distance = cv.face_distances[axis][face]
+        face_coordinates = cv.face_coordinates[axis]
+        cell_centers = cv.mesh.cell_centers[axis]
+        broadcast_shape = [1] * cv.ndim
+        broadcast_shape[axis] = -1
 
-        d_pf = 0.5 * distance
-        d_fn = 0.5 * distance
+        xi_f = face_coordinates[1:-1].reshape(broadcast_shape)
+        xi_p = cell_centers[:-1].reshape(broadcast_shape)
+        xi_n = cell_centers[1:].reshape(broadcast_shape)
+
+        span = xi_n - xi_p
+        d_pf = distance * (xi_f - xi_p) / span
+        d_fn = distance * (xi_n - xi_f) / span
 
         resistance = d_pf / (k_p * area) + d_fn / (k_n * area)
 

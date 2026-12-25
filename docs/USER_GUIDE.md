@@ -376,8 +376,12 @@ print(graded.cell_centers[0])          # midpoints of those widths
 
 `face_positions` must be a monotone sequence from the lower to the upper
 bound; `cells` still says how many cells there are. Geometry (volumes, face
-areas, face distances) and every conductance are derived from
-`diff(faces)`, so a graded mesh is exact, not an approximation.
+areas, face distances) and every conductance are derived from the face
+coordinates and cell centres, so a graded mesh is exact, not an
+approximation. In particular the two-point resistance of an internal face
+splits the distance between the two cell centres at the actual face position
+rather than in the middle, which keeps the scheme exact on graded meshes even
+when the conductivity jumps from one cell to the next.
 
 A useful helper for a mildly stretched mesh (first cell `ratio` times wider
 than the last) is in the test suite at `tests/test_graded_mesh.py`; copy the

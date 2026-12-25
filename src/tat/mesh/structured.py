@@ -208,7 +208,10 @@ class CartesianMesh(StructuredMesh):
 
     ``face_positions`` optionally supplies explicit face coordinates for any
     axis (``None`` keeps that axis uniform).  Every downstream conductance
-    is built from ``diff(faces)``, so graded cells are handled exactly.
+    is built from the face coordinates and cell centres, so graded cells
+    are handled exactly: the two-point resistance of an internal face splits
+    the cell-centre-to-cell-centre distance at the actual face position,
+    which matters whenever the conductivity differs between the two cells.
     """
 
     def __init__(self, bounds, cells, periodic_axes=None, face_positions=None):
