@@ -4,6 +4,27 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, diags
 
 
+def _face_group(values, expected_shape, description):
+    """Return ``values`` laid out as a face group.
+
+    A boundary face group has the shape of the mesh with ``1`` on its own
+    axis (the layout of ``face_areas``, of the ``ControlVolume`` slices and
+    of :mod:`tat.fvm.face_flux`); an internal face group has ``cells - 1``
+    on its axis.  A 0-d value means "the same value on every face of the
+    group" and is broadcast to that shape.  Any other shape is rejected, so
+    a value can never be attached to the wrong face.
+    """
+    values = np.asarray(values, dtype=float)
+
+    if values.ndim == 0 and np.isfinite(values):
+        values = np.broadcast_to(values, expected_shape)
+
+    if values.shape != expected_shape:
+        raise ValueError(f"{description} must have shape {expected_shape}.")
+
+    return values
+
+
 def assemble_internal_conduction(cv, internal_conductances):
     """Assemble internal conductive-face contributions into a CSR matrix."""
     cell_ids = cv.cell_ids
@@ -70,15 +91,21 @@ def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperat
         axis, side = key
         cell, face = cv.boundary_face_slices(axis, side)
 
-        g = np.asarray(conductances, dtype=float)
-        tb = np.asarray(boundary_temperatures[key], dtype=float)
-
         expected_shape = cv.face_areas[axis][face].shape
 
-        if g.shape != expected_shape or tb.shape != expected_shape:
+        try:
+            g = _face_group(
+                conductances, expected_shape, f"Boundary conductances for {key}"
+            )
+            tb = _face_group(
+                boundary_temperatures[key],
+                expected_shape,
+                f"Boundary temperatures for {key}",
+            )
+        except ValueError:
             raise ValueError(
                 f"Boundary fields for {key} must have shape {expected_shape}."
-            )
+            ) from None
 
         if not np.all(np.isfinite(g)) or np.any(g < 0.0):
             raise ValueError("Boundary conductances must be finite and non-negative.")
@@ -121,13 +148,11 @@ def assemble_heat_flux_boundaries(cv, inward_heat_fluxes):
     for (axis, side), flux in inward_heat_fluxes.items():
         cell, face = cv.boundary_face_slices(axis, side)
 
-        q = np.asarray(flux, dtype=float)
         area = cv.face_areas[axis][face]
 
-        if q.shape != area.shape:
-            raise ValueError(
-                f"Heat flux for axis {axis}, side {side} must have shape {area.shape}."
-            )
+        q = _face_group(
+            flux, area.shape, f"Heat flux for axis {axis}, side {side}"
+        )
 
         if not np.all(np.isfinite(q)):
             raise ValueError("Heat fluxes must be finite.")
@@ -167,14 +192,11 @@ def assemble_periodic_conduction(cv, periodic_conductances):
     for axis, conductances in periodic_conductances.items():
         last, first, lower, upper = cv.periodic_face_slices(axis)
 
-        g = np.asarray(conductances, dtype=float)
         expected_shape = cv.face_areas[axis][lower].shape
 
-        if g.shape != expected_shape:
-            raise ValueError(
-                f"Periodic conductances for axis {axis} "
-                f"must have shape {expected_shape}."
-            )
+        g = _face_group(
+            conductances, expected_shape, f"Periodic conductances for axis {axis}"
+        )
 
         if not np.all(np.isfinite(g)) or np.any(g < 0.0):
             raise ValueError("Periodic conductances must be finite and non-negative.")
@@ -492,15 +514,21 @@ def steady_conduction_diagonal(
             axis, side = key
             cell, face = cv.boundary_face_slices(axis, side)
 
-            g = np.asarray(conductances, dtype=float)
-            tb = np.asarray(boundary_temperatures[key], dtype=float)
-
             expected_shape = cv.face_areas[axis][face].shape
 
-            if g.shape != expected_shape or tb.shape != expected_shape:
+            try:
+                g = _face_group(
+                    conductances, expected_shape, f"Boundary conductances for {key}"
+                )
+                tb = _face_group(
+                    boundary_temperatures[key],
+                    expected_shape,
+                    f"Boundary temperatures for {key}",
+                )
+            except ValueError:
                 raise ValueError(
                     f"Boundary fields for {key} must have shape {expected_shape}."
-                )
+                ) from None
 
             if not np.all(np.isfinite(g)) or np.any(g < 0.0):
                 raise ValueError("Boundary conductances must be finite and non-negative.")
@@ -514,14 +542,11 @@ def steady_conduction_diagonal(
         for axis, conductances in periodic_conductances.items():
             last, first, lower, upper = cv.periodic_face_slices(axis)
 
-            g = np.asarray(conductances, dtype=float)
             expected_shape = cv.face_areas[axis][lower].shape
 
-            if g.shape != expected_shape:
-                raise ValueError(
-                    f"Periodic conductances for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            g = _face_group(
+                conductances, expected_shape, f"Periodic conductances for axis {axis}"
+            )
 
             if not np.all(np.isfinite(g)) or np.any(g < 0.0):
                 raise ValueError("Periodic conductances must be finite and non-negative.")

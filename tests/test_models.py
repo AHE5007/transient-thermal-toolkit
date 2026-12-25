@@ -41,7 +41,7 @@ def test_periodic_conductances_only_for_periodic_axes():
     seams = periodic_conductances(cv, 10.0)
 
     assert set(seams) == {1}
-    assert seams[1].shape == (3,)
+    assert seams[1].shape == (3, 1)
 
 
 def test_periodic_conductances_are_empty_without_periodicity():

@@ -329,6 +329,21 @@ def periodic_face_heat_rate(cv, temperature, conductivity, axis):
     return conductance * (temperature[last_cell] - temperature[first_cell])
 
 
+def _as_face_group(values, expected_shape, name):
+    """Broadcast ``values`` to a face-group shape, or reject a bad shape.
+
+    A 0-d value means the same value on every face of the group and is
+    broadcast to ``expected_shape``; any other shape must match exactly, so a
+    value can never be attached to the wrong face of a group.
+    """
+    values = np.asarray(values, dtype=float)
+    if values.ndim == 0 and np.isfinite(values):
+        values = np.broadcast_to(values, expected_shape)
+    if values.shape != expected_shape:
+        raise ValueError(f"{name} must have shape {expected_shape}.")
+    return values
+
+
 def cell_heat_balance(
     cv,
     internal_heat_rates=None,
@@ -359,13 +374,7 @@ def cell_heat_balance(
         for axis, rates in internal_heat_rates.items():
             p, n, face = cv.internal_face_slices(axis)
             expected_shape = cv.face_areas[axis][face].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Internal heat rates for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            rates = _as_face_group(rates, expected_shape, f"Internal heat rates for axis {axis}")
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Internal heat rates must be finite.")
 
@@ -376,13 +385,9 @@ def cell_heat_balance(
         for (axis, side), rates in boundary_heat_rates.items():
             cell, face = cv.boundary_face_slices(axis, side)
             expected_shape = cv.face_areas[axis][face].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Boundary heat rates for axis {axis}, side "
-                    f"{side} must have shape {expected_shape}."
-                )
+            rates = _as_face_group(
+                rates, expected_shape, f"Boundary heat rates for axis {axis}, side {side}"
+            )
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Boundary heat rates must be finite.")
 
@@ -393,13 +398,9 @@ def cell_heat_balance(
             last, first, lower, upper = cv.periodic_face_slices(axis)
 
             expected_shape = cv.face_areas[axis][lower].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Periodic heat rates for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            rates = _as_face_group(
+                rates, expected_shape, f"Periodic heat rates for axis {axis}"
+            )
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Periodic heat rates must be finite.")
 

@@ -39,6 +39,16 @@ At a boundary face the neighbouring state is either a prescribed
 temperature, in which case the same conductance multiplies (T_b - T_P), or a
 prescribed heat flux, which enters the right-hand side as q A_f.
 
+A face group (an entire set of faces of one axis, one side) is used
+everywhere with the layout of the mesh with the group's own axis kept as a
+length-1 slice — internal groups carry `n - 1` on that axis.  Geometry
+(`face_areas`, `face_distances`), conductances, heat rates and
+boundary-condition fields all use that one layout, so a value can never be
+attached to the wrong cell of a mesh whose other axes have one cell.
+Every condition is rejected on a zero-area face (the axis of a solid body,
+a pole): such a face carries no heat flow, and a silent no-op there would be
+a wrong answer in every direction.
+
 ## 3. Time integration
 
 The semi-discrete system is written C dT/dt + K T = b, where K is the

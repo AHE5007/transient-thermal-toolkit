@@ -347,6 +347,18 @@ def assemble_boundary_inputs(
         if isinstance(condition, Insulated):
             continue
 
+        # A face of zero area (the axis of a solid body, a pole) cannot carry
+        # any condition: the conductance there is identically zero.  Accepting
+        # the condition would silently ignore it, so reject it loudly instead.
+        side = condition.side
+        face_group = cv.face_areas[axis][cv.boundary_face_slices(axis, side)[1]]
+        if bool(np.all(face_group == 0.0)):
+            raise ValueError(
+                f"{type(condition).__name__} prescribes data on a face of zero "
+                f"area (axis {axis}, side '{side}'): no such face carries "
+                "heat flow. Use Insulated on this side."
+            )
+
         if _supports(condition, "flux_field"):
             inward_heat_fluxes[key] = condition.flux_field(cv, time)
             continue

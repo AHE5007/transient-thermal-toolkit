@@ -59,7 +59,7 @@ def test_periodic_heat_balance_conservation():
 
     balance = cell_heat_balance(
         cv,
-        periodic_heat_rates={1: np.array([[12.0]])},
+        periodic_heat_rates={1: np.array([[[12.0]]])},
     )
 
     np.testing.assert_allclose(
@@ -227,10 +227,18 @@ def test_global_boundary_energy_accounting():
     }
 
     boundary_rates = {
-        (0, "lower"): np.full(cv.face_areas[0][0].shape, 5.0),
-        (0, "upper"): np.full(cv.face_areas[0][-1].shape, -2.0),
-        (1, "lower"): np.full(cv.face_areas[1][:, 0].shape, 3.0),
-        (1, "upper"): np.full(cv.face_areas[1][:, -1].shape, -1.0),
+        (0, "lower"): np.full(
+            cv.face_areas[0][cv.boundary_face_slices(0, "lower")[1]].shape, 5.0
+        ),
+        (0, "upper"): np.full(
+            cv.face_areas[0][cv.boundary_face_slices(0, "upper")[1]].shape, -2.0
+        ),
+        (1, "lower"): np.full(
+            cv.face_areas[1][cv.boundary_face_slices(1, "lower")[1]].shape, 3.0
+        ),
+        (1, "upper"): np.full(
+            cv.face_areas[1][cv.boundary_face_slices(1, "upper")[1]].shape, -1.0
+        ),
     }
 
     balance = cell_heat_balance(
