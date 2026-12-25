@@ -142,7 +142,9 @@ coefficients change from step to step.
   and variable step sizes, reusing the LU factor while the operator is
   unchanged; `ConductionProblem.solve_steady()` for the steady problem;
   `ConductionProblem.advance_adaptive(t_end, ...)` for automatic time-step
-  control from a backward-Euler / Crank-Nicolson error estimate.  All four
+  control from a backward-Euler / Crank-Nicolson heuristic indicator
+  (conservative for Crank-Nicolson at resolved steps, not a strict bound;
+  analysed in VERIFICATION.md §6.9).  All four
   drivers run a nonlinear iteration (Picard-primed Newton by default) for
   temperature-dependent `k(T)`/`cp(T)` and a `Radiation` boundary.
 - Temperature-dependent conductivity ``k(T)`` and specific heat ``cp(T)``
@@ -266,7 +268,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 613 tests passed, 1 skipped
+uv run pytest -q                    # 618 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

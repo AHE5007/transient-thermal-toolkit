@@ -175,10 +175,32 @@ accepts time-dependent data.
   value and the Grid Convergence Index (Roache 1998, Celik et al. 2008) are
   provided in :mod:`tat.gci`.
 * Adaptive stepping: a backward-Euler and a Crank-Nicolson solution of the
-  same trial step give an ``O(dt^2)`` local error estimate
-  ``|T_cn - T_be|``.  The step is accepted when that estimate is below
-  ``atol + rtol max(|T_cn|, |T_be|)`` in every cell; the next step size is
-  scaled by ``safety * err^-0.5``.  The returned solution is Crank-Nicolson.
+  same trial step give the indicator ``D = |T_cn - T_be|``.  The step is
+  accepted when ``D`` is below ``atol + rtol max(|T_cn|, |T_be|)`` in every
+  cell; the next step size is scaled by ``safety * err^-0.5``.  The
+  returned solution is Crank-Nicolson.
+
+  What ``D`` measures follows from the one-step error expansions for a
+  smooth solution ``y(t)`` started from the same state: backward Euler
+  has local error ``(dt^2/2) y'' + O(dt^3)`` and Crank-Nicolson
+  ``-(dt^3/12) y''' + O(dt^5)``, so ``T_cn - T_be = -(dt^2/2) y'' +
+  O(dt^3)`` estimates the *backward-Euler* local error to leading order.
+  The accepted Crank-Nicolson error is smaller by a factor
+  ``(dt/6) (y'''/y'')`` - for an eigenmode of decay rate ``lambda``,
+  ``|lambda| dt / 6`` - so ``D`` is conservative for Crank-Nicolson
+  whenever the active spectrum is resolved (``|lambda| dt < 6``), but
+  it is not a rigorous bound in general: at non-asymptotic step sizes,
+  for mixed spectra, or with nonsmooth data the expansion does not
+  control the ratio.  ``D`` is therefore a heuristic controller, not an
+  error bound.  Sharper estimators exist - step doubling (one full vs
+  two half Crank-Nicolson steps) and embedded Runge-Kutta pairs both
+  have effectivity near 1 for their target solutions at resolved step
+  sizes, at the price of extra solves per step - and are benchmarked
+  against ``D`` in `examples/adaptive_estimator_study.py`
+  (VERIFICATION.md section 6.9), where ``D`` tracks the backward-Euler
+  error to within a few percent and bounds the Crank-Nicolson error by
+  a factor of 16-176 at resolved steps, and the adaptive global error
+  decreases in proportion to the requested ``rtol``.
 
 ## 8. Limitations
 

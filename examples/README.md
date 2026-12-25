@@ -167,6 +167,21 @@ tables and the stated simplifications.
 uv run --extra visualization --extra amg python examples/electronics_cold_plate.py
 ```
 
+## Adaptive-stepping estimator analysis
+
+`adaptive_estimator_study.py` examines what the BE-CN difference
+indicator inside `advance_adaptive` actually measures, against
+step-doubling and embedded Dormand-Prince RK45 estimates on a problem
+with a known exact solution, and sweeps `rtol` to show global-error
+tracking (error ∝ rtol). Verdict: the indicator estimates the
+backward-Euler local error closely and is conservative for the
+accepted Crank-Nicolson value at resolved steps — a heuristic
+controller, documented as such in VERIFICATION.md §6.9.
+
+```bash
+uv run python examples/adaptive_estimator_study.py
+```
+
 ## Iterative linear solvers
 
 The linear-system layer uses SciPy's sparse iterative solvers; the toolkit
