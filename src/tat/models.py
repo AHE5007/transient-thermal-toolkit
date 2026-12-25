@@ -2212,7 +2212,11 @@ class ConductionProblem:
         Each trial step computes a backward-Euler and a Crank-Nicolson
         solution of the same step; their difference estimates the O(dt^2)
         local error of backward Euler and is conservative for the accepted
-        Crank-Nicolson value.  The step is accepted when
+        Crank-Nicolson value when the active spectrum is resolved.  It is
+        a heuristic controller rather than a rigorous local-error bound
+        (see ``examples/adaptive_estimator_study.py`` and VERIFICATION.md
+        section 6.9 for the analysis against step-doubling and embedded
+        Runge-Kutta estimates).  The step is accepted when
         ``|T_cn - T_be| <= atol + rtol * max(|T_cn|, |T_be|)`` in every cell,
         and the next step size is scaled by ``err**-0.5`` (clipped to
         [0.2, 2.0] and by ``safety``).  Rejected steps are retried with a

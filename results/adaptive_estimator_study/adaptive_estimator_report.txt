@@ -1,0 +1,67 @@
+Adaptive-step BE-CN indicator analysis
+================================================================
+
+One-step local errors from a semi-discrete exact state (t = 10 s)
+----------------------------------------------------------------
+
+dt = 1.0 s
+  true BE local error   = 7.997879e-03 K
+  true CN local error   = 4.561127e-05 K
+  BE-CN difference D    = 8.043490e-03 K (D/BE 1.006, D/CN 176.3)
+  step-doubling est.    = 1.140331e-05 K (effectivity 1.000)
+  RK45 embedded est.    = 5.587782e-10 K (eff. vs RK4 0.943, vs RK5 12.017)
+
+dt = 2.0 s
+  true BE local error   = 3.030891e-02 K
+  true CN local error   = 3.528552e-04 K
+  BE-CN difference D    = 3.066177e-02 K (D/BE 1.012, D/CN 86.9)
+  step-doubling est.    = 8.822889e-05 K (effectivity 1.001)
+  RK45 embedded est.    = 1.920292e-08 K (eff. vs RK4 0.890, vs RK5 7.601)
+
+dt = 5.0 s
+  true BE local error   = 1.621268e-01 K
+  true CN local error   = 4.995392e-03 K
+  BE-CN difference D    = 1.671222e-01 K (D/BE 1.031, D/CN 33.5)
+  step-doubling est.    = 1.250146e-03 K (effectivity 1.004)
+  RK45 embedded est.    = 2.426863e-06 K (eff. vs RK4 0.811, vs RK5 3.519)
+
+dt = 10.0 s
+  true BE local error   = 5.096048e-01 K
+  true CN local error   = 3.410925e-02 K
+  BE-CN difference D    = 5.437140e-01 K (D/BE 1.067, D/CN 15.9)
+  step-doubling est.    = 8.561205e-03 K (effectivity 1.016)
+  RK45 embedded est.    = 1.393818e-04 K (eff. vs RK4 0.783, vs RK5 3.056)
+
+dt = 20.0 s
+  true BE local error   = 1.327110e+00 K
+  true CN local error   = 2.027497e-01 K
+  BE-CN difference D    = 1.529859e+00 K (D/BE 1.153, D/CN 7.5)
+  step-doubling est.    = 5.142726e-02 K (effectivity 1.061)
+  RK45 embedded est.    = 1.492645e-02 K (eff. vs RK4 0.835, vs RK5 5.056)
+
+dt = 40.0 s
+  true BE local error   = 2.600554e+00 K
+  true CN local error   = 9.538510e-01 K
+  BE-CN difference D    = 3.554405e+00 K (D/BE 1.367, D/CN 3.7)
+  step-doubling est.    = 2.503679e-01 K (effectivity 1.235)
+  RK45 embedded est.    = 1.847130e+00 K (eff. vs RK4 0.906, vs RK5 9.686)
+
+dt = 80.0 s
+  true BE local error   = 3.608755e+00 K
+  true CN local error   = 3.163332e+00 K
+  BE-CN difference D    = 6.752064e+00 K (D/BE 1.871, D/CN 2.1)
+  step-doubling est.    = 9.106442e-01 K (effectivity 2.111)
+  RK45 embedded est.    = 2.347787e+02 K (eff. vs RK4 0.950, vs RK5 18.929)
+
+Tolerance sweep (advance_adaptive, t_end = 300 s)
+----------------------------------------------------------------
+
+rtol = 0.01: steps 8, global error vs semi-discrete exact 1.188063e-01 K, vs PDE exact 1.164721e-01 K, ratio to previous decade nan
+
+rtol = 0.001: steps 17, global error vs semi-discrete exact 2.024623e-02 K, vs PDE exact 1.791200e-02 K, ratio to previous decade 0.17041368740814591
+
+rtol = 0.0001: steps 50, global error vs semi-discrete exact 2.249674e-03 K, vs PDE exact 8.455345e-05 K, ratio to previous decade 0.11111573343428179
+
+rtol = 1e-05: steps 157, global error vs semi-discrete exact 2.332699e-04 K, vs PDE exact 2.100958e-03 K, ratio to previous decade 0.10369050299020399
+
+rtol = 1e-06: steps 494, global error vs semi-discrete exact 2.332553e-05 K, vs PDE exact 2.310902e-03 K, ratio to previous decade 0.09999373520690732

@@ -462,6 +462,56 @@ flux (no device-internal spreading or TIM resistance), uniform h
 insulated, steady state.  Tests:
 `tests/verification/test_electronics_cold_plate.py`.
 
+### 6.9 Adaptive-stepping estimator analysis (BE-CN indicator)
+
+`advance_adaptive` controls the step with ``D = |T_cn - T_be|``.
+`examples/adaptive_estimator_study.py` (tests:
+`tests/verification/test_adaptive_estimator.py`) benchmarks that
+indicator against step doubling and an embedded Dormand-Prince RK45
+pair on a smooth two-mode slab problem, using one-step errors from
+semi-discrete exact states (matrix exponential), so spatial error
+cannot contaminate the temporal comparison:
+
+| dt [s] | true BE err [K] | D / true BE | D / true CN | step-doubling effectivity | RK45 effectivity (vs RK4) |
+|---|---|---|---|---|---|
+| 1 | 8.0e-3 | 1.006 | 176 | 1.000 | 0.94 |
+| 2 | 3.0e-2 | 1.012 | 87 | 1.001 | 0.89 |
+| 5 | 1.6e-1 | 1.031 | 34 | 1.004 | 0.81 |
+| 10 | 5.1e-1 | 1.067 | 16 | 1.016 | 0.78 |
+| 20 | 1.3 | 1.15 | 7.5 | 1.06 | 0.84 |
+| 40 | 2.6 | 1.37 | 3.7 | 1.24 | 0.91 |
+| 80 | 3.6 | 1.87 | 2.1 | 2.11 | 0.95 |
+
+Consistent with the expansions in `docs/theory.md` section 7, ``D``
+measures the backward-Euler local error (effectivity 1.01-1.07 at
+resolved steps) and bounds the accepted Crank-Nicolson error from
+above by a margin growing like ``1/(lambda dt)`` as dt decreases.
+Step doubling and the embedded RK45 estimate are sharper (effectivity
+~1 for their target solutions), degrading only once dt no longer
+resolves the faster mode (dt = 80 s: step-doubling effectivity 2.1).
+The indicator is therefore documented, honestly, as a heuristic
+controller: conservative for Crank-Nicolson on resolved spectra, not
+a proven bound in general, in exchange for costing one extra
+backward-Euler solve per trial step reusing the assembled operator.
+
+Tolerance tracking (global max error at t = 300 s vs the semi-discrete
+exact solution; ``atol = 1e-10``):
+
+| rtol | steps | global error [K] | ratio per decade |
+|---|---|---|---|
+| 1e-2 | 8 | 1.19e-1 | - |
+| 1e-3 | 17 | 2.03e-2 | 0.17 |
+| 1e-4 | 50 | 2.25e-3 | 0.111 |
+| 1e-5 | 157 | 2.33e-4 | 0.104 |
+| 1e-6 | 494 | 2.33e-5 | 0.100 |
+
+After the first (under-resolved) decade the global error decreases in
+direct proportion to the requested tolerance (ratio 0.10 per decade),
+i.e. ``rtol`` is a dependable *relative* accuracy dial even though
+``D`` is not a bound: tightening rtol by 10x tightens the delivered
+global error by ~10x.  Against the PDE exact solution the error
+floors at the 80-cell spatial error (~2e-3 K), as it must.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
@@ -471,6 +521,10 @@ insulated, steady state.  Tests:
 - No view-factor/enclosure radiation.
 - No benchmark with a contact resistance or graded mesh against a
   published reference (those are checked against internal exact solutions).
+- No rigorous local-error bound for the adaptive BE-CN indicator: it is
+  a heuristic controller, conservative for Crank-Nicolson on resolved
+  spectra and empirically proportional in ``rtol``, but unproven as a
+  bound in general (section 6.9).
 
 ## 8. 0.3.1 corrections to the discretisation
 

@@ -1049,8 +1049,15 @@ print(result.error_estimates[:5])
 
 How it works: for each trial step it solves **both** a backward-Euler and a
 Crank-Nicolson linearisation of the same step. Their difference
-`|T_cn − T_be|` is an O(dt²) local-error estimate. The step is accepted when
-that estimate is below `atol + rtol · max(|T_cn|, |T_be|)` **in every cell**;
+`|T_cn − T_be|` estimates the O(dt²) local error of backward Euler (the
+Crank-Nicolson error is one order higher, so the difference is conservative
+for the accepted solution at resolved step sizes). It is a **heuristic
+controller, not a rigorous local-error bound** — see
+`examples/adaptive_estimator_study.py` and VERIFICATION.md §6.9 for the
+comparison against step-doubling and embedded Runge–Kutta estimates and
+the observed `rtol` → global-error tracking (global error decreases in
+proportion to `rtol`). The step is accepted when the indicator is below
+`atol + rtol · max(|T_cn|, |T_be|)` **in every cell**;
 the accepted solution is the Crank-Nicolson one. The next step is scaled by
 `safety · err^(−1/2)` (clamped to `dt_min`/`dt_max`). A rejected step is
 counted and the step size is halved and retried. When the estimate passes,
