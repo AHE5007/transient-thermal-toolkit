@@ -15,8 +15,8 @@ from tat.boundary_conditions import (
     Convection,
     HeatFlux,
     Insulated,
-    Radiation,
     PrescribedTemperature,
+    Radiation,
     assemble_boundary_inputs,
 )
 from tat.fvm.assembly import assemble_temperature_boundaries
@@ -81,7 +81,7 @@ def test_conductance_equals_hand_calculated_value_3d():
     g = boundary_face_conductance(cv, 5.0, axis=0, side="lower")
     # conductance = k * area / (r_f*log(r_f/r_centre)) ... verify via the
     # documented cylinder radial law (2D radial) per the hand formula
-    r_inner, r_centre_value = r_face, r_centre
+    _r_inner, r_centre_value = r_face, r_centre
     expected = 5.0 * area / (r_face * abs(np.log(r_face / r_centre_value)))
     np.testing.assert_allclose(g, expected, rtol=1e-12)
 

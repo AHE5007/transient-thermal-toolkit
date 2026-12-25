@@ -673,7 +673,7 @@ blockquote {
 <p><code>uv.lock</code> pins the whole environment.</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> sync <span class="at">--extra</span> visualization          <span class="co"># runtime deps + matplotlib</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> sync <span class="at">--extra</span> visualization <span class="at">--dev</span>    <span class="co"># also pytest and ruff</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span>                       <span class="co"># 623 tests</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span>                       <span class="co"># 656 tests</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff check src tests examples</span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python examples/rod_1D.py</span></code></pre></div>
 <p><code>uv run</code> installs the project into <code>.venv</code> in editable mode, so <code>import tat</code> works with no separate install step. To use the environment interactively:</p>
@@ -1233,7 +1233,20 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> np.full(cv.face_areas[<span class="va">self</span>.axis][face].shape, <span class="va">self</span>.PRESCRIBED)</span>
 <span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb34-13"><a href="#cb34-13" aria-hidden="true" tabindex="-1"></a>    <span class="kw">def</span> temperature_field(<span class="va">self</span>, cv, time<span class="op">=</span><span class="va">None</span>):</span>
-<span id="cb34-14"><a href="#cb34-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>._temperature</span></code></pre></div>
+<span id="cb34-14"><a href="#cb34-14" aria-hidden="true" tabindex="-1"></a>        <span class="cf">return</span> <span class="va">self</span>._temperature</span>
+<span id="cb34-15"><a href="#cb34-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-16"><a href="#cb34-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-17"><a href="#cb34-17" aria-hidden="true" tabindex="-1"></a>duck_cv <span class="op">=</span> ControlVolume(CartesianMesh(bounds<span class="op">=</span>((<span class="fl">0.0</span>, <span class="fl">1.0</span>),), cells<span class="op">=</span>(<span class="dv">5</span>,)))</span>
+<span id="cb34-18"><a href="#cb34-18" aria-hidden="true" tabindex="-1"></a>duck_problem <span class="op">=</span> ConductionProblem(</span>
+<span id="cb34-19"><a href="#cb34-19" aria-hidden="true" tabindex="-1"></a>    duck_cv,</span>
+<span id="cb34-20"><a href="#cb34-20" aria-hidden="true" tabindex="-1"></a>    conductivity<span class="op">=</span><span class="fl">100.0</span>, density<span class="op">=</span><span class="fl">1000.0</span>, specific_heat<span class="op">=</span><span class="fl">500.0</span>,</span>
+<span id="cb34-21"><a href="#cb34-21" aria-hidden="true" tabindex="-1"></a>    boundary_conditions<span class="op">=</span>[</span>
+<span id="cb34-22"><a href="#cb34-22" aria-hidden="true" tabindex="-1"></a>        BigConductanceDirichlet(<span class="dv">0</span>, <span class="st">&quot;lower&quot;</span>, <span class="fl">400.0</span>),</span>
+<span id="cb34-23"><a href="#cb34-23" aria-hidden="true" tabindex="-1"></a>        PrescribedTemperature(<span class="dv">0</span>, <span class="st">&quot;upper&quot;</span>, <span class="fl">300.0</span>),</span>
+<span id="cb34-24"><a href="#cb34-24" aria-hidden="true" tabindex="-1"></a>    ],</span>
+<span id="cb34-25"><a href="#cb34-25" aria-hidden="true" tabindex="-1"></a>)</span>
+<span id="cb34-26"><a href="#cb34-26" aria-hidden="true" tabindex="-1"></a>duck_temperature <span class="op">=</span> duck_problem.solve_steady()</span>
+<span id="cb34-27"><a href="#cb34-27" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(duck_temperature[<span class="dv">0</span>])  <span class="co"># ~400 K at the prescribed face</span></span></code></pre></div>
 <p>In practice you would only reach for this when the built-in classes do not have the right physics; for everything in the table above they do.</p>
 <p>Two protocol points matter for nonlinear problems (<a class="xref" href="#nonlinear-problems-kt-cpt-and-radiation">§9</a>). A condition whose conductance depends on the (unknown) surface temperature should set <code>needs_surface_temperature = True</code>; the condition is then re-evaluated inside the nonlinear iteration (with <code>surface_temperature=</code> passed to <code>conductances</code>). And because a duck-typed <code>conductances</code> method can depend on temperature in a way the library cannot differentiate, such a condition rules out the analytic Newton Jacobian: <code>nonlinear_solver= "auto"</code> uses Picard iteration for the whole problem, and an explicit <code>nonlinear_solver="newton"</code> raises <code>ValueError</code>. A <code>flux_field</code>-only condition carries no temperature dependence and keeps the Jacobian available.</p>
 <hr />
@@ -2188,7 +2201,7 @@ if __name__ == &quot;__main__&quot;:
 </section>
 <section id="full-test-suite" class="level3">
 <h3>16.6 Full test suite</h3>
-<div class="sourceCode" id="cb61"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb61-1"><a href="#cb61-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>          <span class="co"># 623 passed</span></span>
+<div class="sourceCode" id="cb61"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb61-1"><a href="#cb61-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>          <span class="co"># 656 passed</span></span>
 <span id="cb61-2"><a href="#cb61-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ruff</span> check src tests examples  <span class="co"># All checks passed</span></span></code></pre></div>
 <p>Coverage is 92 % of <code>src/</code> (2,211 statements, 178 missed).</p>
 <hr />
@@ -2632,7 +2645,7 @@ plot_temperature_slices(mesh, result, step, *, xy_index=None, xz_index=None,
 <h2>21. Development and testing</h2>
 <div class="sourceCode" id="cb74"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb74-1"><a href="#cb74-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install <span class="at">-e</span> <span class="st">&quot;.[visualization]&quot;</span> pytest ruff</span>
 <span id="cb74-2"><a href="#cb74-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb74-3"><a href="#cb74-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>                      <span class="co"># 623 tests, ~95 s</span></span>
+<span id="cb74-3"><a href="#cb74-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>                      <span class="co"># 656 tests, ~110 s</span></span>
 <span id="cb74-4"><a href="#cb74-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ruff</span> check src tests examples            <span class="co"># lint</span></span>
 <span id="cb74-5"><a href="#cb74-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb74-6"><a href="#cb74-6" aria-hidden="true" tabindex="-1"></a><span class="co"># heavier checks, only if you touch the numerics:</span></span>

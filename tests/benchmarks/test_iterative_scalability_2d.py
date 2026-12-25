@@ -135,3 +135,14 @@ def test_cg_amg_configuration():
     assert config["preconditioner_factory"] is make_amg_preconditioner
     assert config["options"]["rtol"] == pytest.approx(1e-8)
     assert config["options"]["atol"] == pytest.approx(0.0)
+
+
+def test_environment_report_names_the_stack():
+    from tat.benchmarks import environment_report
+
+    report = environment_report()
+
+    assert "Python" in report
+    assert "NumPy" in report
+    assert "SciPy" in report
+    assert "PyAMG" in report  # installed version or an explicit absence note

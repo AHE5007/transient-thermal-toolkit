@@ -1,4 +1,8 @@
-# Scientific benchmark examples
+# Examples
+
+Benchmarks, validation studies, an application case, and short
+guided demonstrations.  The demonstrations (last-but-one section) are
+teaching aids with illustrative data, not validation results.
 
 The examples use the same interface as the library. If you prefer
 [`uv`](https://docs.astral.sh/uv/), the commands below work unchanged; plain
@@ -180,6 +184,21 @@ controller, documented as such in VERIFICATION.md §6.9.
 
 ```bash
 uv run python examples/adaptive_estimator_study.py
+```
+
+## Demonstration scripts
+
+Short guided tours of the API on textbook problems.  They use
+illustrative (not measured) data and are teaching aids, not validation
+results; see `VERIFICATION.md` for the benchmark and application cases
+above.  Each runs in a few seconds:
+
+```bash
+python examples/rod_1D.py          # 1-D rod: transient solve + profile plot
+python examples/plate_2D.py        # 2-D plate: contours of the cooled plate
+python examples/solid_3D.py        # 3-D block: slice plots at mid-planes
+python examples/visualization_1D.py  # the 1-D history/profile plotting helpers
+python examples/diagnostics.py     # energy-balance post-processing of a run
 ```
 
 ## Iterative linear solvers

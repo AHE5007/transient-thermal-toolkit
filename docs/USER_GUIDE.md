@@ -190,7 +190,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 623 tests
+uv run pytest -q                       # 656 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -880,6 +880,19 @@ class BigConductanceDirichlet:
 
     def temperature_field(self, cv, time=None):
         return self._temperature
+
+
+duck_cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(5,)))
+duck_problem = ConductionProblem(
+    duck_cv,
+    conductivity=100.0, density=1000.0, specific_heat=500.0,
+    boundary_conditions=[
+        BigConductanceDirichlet(0, "lower", 400.0),
+        PrescribedTemperature(0, "upper", 300.0),
+    ],
+)
+duck_temperature = duck_problem.solve_steady()
+print(duck_temperature[0])  # ~400 K at the prescribed face
 ```
 
 In practice you would only reach for this when the built-in classes do not
@@ -1977,7 +1990,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 623 passed
+python -m pytest -q          # 656 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -2361,7 +2374,7 @@ mesh-independent in 3-D (VERIFICATION.md §6.6).
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 623 tests, ~95 s
+python -m pytest -q                      # 656 tests, ~110 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
