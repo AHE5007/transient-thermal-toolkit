@@ -201,3 +201,93 @@ def test_adaptive_picard_options_are_validated():
         lumped_problem().advance_adaptive(1.0, 400.0, picard_tolerance=0.0)
     with pytest.raises(ValueError, match="picard_max_iterations"):
         lumped_problem().advance_adaptive(1.0, 400.0, picard_max_iterations=0)
+
+
+# ---------------------------------------------------------------------
+# Assembly and factorisation hoisting in advance_adaptive
+# ---------------------------------------------------------------------
+
+def _counting(monkeypatch, module, name):
+    calls = [0]
+    original = getattr(module, name)
+
+    def counted(*args, **kwargs):
+        calls[0] += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, counted)
+    return calls
+
+
+def test_adaptive_picard_factorises_once_per_picard_iteration(monkeypatch):
+    # Backward Euler takes no part in the Picard iteration and is
+    # factorised once per trial from the converged state.  Every Picard
+    # iteration and every post-convergence backward-Euler solve evaluates
+    # the conductivity exactly once, so splu calls must be one fewer than
+    # conductivity evaluations.  (Before the hoist each iteration
+    # factorised both systems and this invariant failed by ~2x.)
+    import tat.models as models
+    from tat.properties import CallableProperty
+
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(8,)))
+    problem = ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    factorisations = _counting(monkeypatch, models, "splu")
+    evaluations = _counting(
+        monkeypatch, ConductionProblem, "_conductivity"
+    )
+
+    result = problem.advance_adaptive(
+        20.0, 300.0, rtol=1e-4, atol=1e-7, dt_max=2.0
+    )
+
+    assert np.all(np.isfinite(result.temperatures))
+    # One initial conductivity evaluation precedes the loop; afterwards
+    # every evaluation is followed by exactly one factorisation.
+    assert factorisations[0] == evaluations[0] - 1
+
+
+def test_adaptive_constant_data_assembles_the_operator_once(monkeypatch):
+
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(20,)))
+    problem = ConductionProblem(
+        cv,
+        conductivity=10.0,
+        density=1000.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    assemblies = _counting(
+        monkeypatch, ConductionProblem, "_step_assembly"
+    )
+    cached = problem.advance_adaptive(5.0, 300.0, rtol=1e-6, dt_max=0.5)
+    assert assemblies[0] == 1
+    assert cached.n_steps > 5
+
+    monkeypatch.undo()
+    # The cached run is bit-for-bit the uncached one.
+    original = ConductionProblem._boundary_and_source_are_constant
+    ConductionProblem._boundary_and_source_are_constant = lambda self: False
+    try:
+        uncached = problem.advance_adaptive(5.0, 300.0, rtol=1e-6, dt_max=0.5)
+    finally:
+        ConductionProblem._boundary_and_source_are_constant = original
+
+    np.testing.assert_array_equal(cached.times, uncached.times)
+    np.testing.assert_array_equal(cached.temperatures, uncached.temperatures)
+    np.testing.assert_array_equal(
+        cached.error_estimates, uncached.error_estimates
+    )
