@@ -1,0 +1,54 @@
+Electronics cold-plate application case
+================================================================
+
+Plate: 120 x 80 x 10 mm, Al 6061-T6 k = 167.0 W/(m K)
+Two 3e+05 W/m^2 (30 W/cm^2) module footprints; coolant h = 5000.0 W/(m^2 K) at 25.0 degC
+
+Mesh sequence (peak interface temperature)
+----------------------------------------------------------------
+
+Grid 24x16x2 (768 cells, direct)
+  T_peak = 60.79271450770445 degC (rise 35.79271450770445 K, R = 0.06628280464389713 K/W)
+  Energy: in 540.0 W = bottom 539.7171065786094 W + sides 0.28289342139107165 W; closure rel. error 1.052655904829778e-15
+  Elapsed 0.005226494999988063 s; status success 
+
+Grid 48x32x4 (6,144 cells, direct)
+  T_peak = 60.51821147384411 degC (rise 35.51821147384411 K, R = 0.06577446569230391 K/W)
+  Energy: in 540.0 W = bottom 539.7187896453966 W + sides 0.28121035459243604 W; closure rel. error 2.0421524553697695e-14
+  Elapsed 0.048737996999989264 s; status success 
+
+Grid 96x64x8 (49,152 cells, direct)
+  T_peak = 60.436245456257986 degC (rise 35.436245456257986 K, R = 0.06562267677084813 K/W)
+  Energy: in 540.0 W = bottom 539.7192157403013 W + sides 0.28078425962459064 W; closure rel. error 1.3726632998980307e-13
+  Elapsed 1.3477595079998537 s; status success 
+
+Grid 192x128x16 (393,216 cells, cg)
+  T_peak = 60.42288268313304 degC (rise 35.42288268313304 K, R = 0.06559793089469082 K/W)
+  Energy: in 540.0 W = bottom 539.7193226005495 W + sides 0.28067739932815544 W; closure rel. error 2.2653155071936825e-13
+  Elapsed 3.8221817019998525 s; status success 
+
+GCI triples (safety factor 1.25)
+----------------------------------------------------------------
+
+Triple 24x16x2-48x32x4-96x64x8
+  p = 1.7437, extrapolated = 60.4014 degC
+  GCI_fine = 0.0722 %, GCI_medium = 0.2414 %, asymptotic ratio = 0.9986
+
+Triple 48x32x4-96x64x8-192x128x16
+  p = 2.6168, extrapolated = 60.4203 degC
+  GCI_fine = 0.0054 %, GCI_medium = 0.0330 %, asymptotic ratio = 0.9998
+
+Sensitivity on the (96, 64, 8) grid (peak temperature)
+----------------------------------------------------------------
+
+base: T_peak = 60.436245456257986 degC (delta +0.0000 K), closure 1.37e-13
+
+k_minus_10pct: T_peak = 62.72244638886984 degC (delta +2.2862 K), closure 1.60e-13
+
+k_plus_10pct: T_peak = 58.530044606079144 degC (delta -1.9062 K), closure 4.40e-14
+
+h_minus_20pct: T_peak = 64.00448020460337 degC (delta +3.5682 K), closure 7.03e-14
+
+h_plus_20pct: T_peak = 57.934267085228996 degC (delta -2.5020 K), closure 7.05e-14
+
+power_plus_10pct: T_peak = 63.979870001883896 degC (delta +3.5436 K), closure 1.29e-13

@@ -4,13 +4,229 @@ import numpy as np
 from scipy.sparse import coo_matrix, csr_matrix, diags
 
 
-def assemble_internal_conduction(cv, internal_conductances):
-    """Assemble internal conductive-face contributions into a CSR matrix."""
-    cell_ids = cv.cell_ids
+def _face_group(values, expected_shape, description):
+    """Return ``values`` laid out as a face group.
 
-    rows = []
-    cols = []
-    data = []
+    A boundary face group has the shape of the mesh with ``1`` on its own
+    axis (the layout of ``face_areas``, of the ``ControlVolume`` slices and
+    of :mod:`tat.fvm.face_flux`); an internal face group has ``cells - 1``
+    on its axis.  A 0-d value means "the same value on every face of the
+    group" and is broadcast to that shape.  Any other shape is rejected, so
+    a value can never be attached to the wrong face.
+    """
+    values = np.asarray(values, dtype=float)
+
+    if values.ndim == 0 and np.isfinite(values):
+        values = np.broadcast_to(values, expected_shape)
+
+    if values.shape != expected_shape:
+        raise ValueError(f"{description} must have shape {expected_shape}.")
+
+    return values
+
+class _AssemblyPattern:
+    """Cached CSR sparsity pattern and slot maps for one control volume.
+
+    The sparsity structure of every conduction assembly is fixed by the
+    mesh alone (internal faces, periodic seams, boundary-adjacent
+    diagonals), so it is built once per ``ControlVolume`` - the same
+    caching idea as ``cell_ids`` - and only the data values change
+    between calls.  The ``*_slots`` arrays map each COO entry, in the
+    order the legacy assemblers emitted it (face-ravel order, grouped
+    ``(p, p), (n, n), (p, n), (n, p)`` per axis), to its position in
+    the CSR data vector.  Assembly then accumulates values directly
+    into CSR storage - no per-call concatenation, COO-to-CSR sort, or
+    sparse addition - while iterating contributions in the same order
+    as before, so floating-point sums are unchanged.
+    """
+
+    __slots__ = (
+        "shape",
+        "nnz",
+        "indices",
+        "indptr",
+        "internal_slots",
+        "periodic_slots",
+        "diagonal_cells",
+        "diagonal_slots",
+    )
+
+    def __init__(self, shape, indices, indptr, internal_slots,
+                 periodic_slots, diagonal_cells, diagonal_slots):
+        self.shape = shape
+        self.indices = indices
+        self.indptr = indptr
+        self.nnz = int(indices.size)
+        self.internal_slots = internal_slots
+        self.periodic_slots = periodic_slots
+        # Cells carrying a standalone diagonal entry and their CSR
+        # slots (aligned arrays); empty when the pattern has no
+        # diagonal segment.
+        self.diagonal_cells = diagonal_cells
+        self.diagonal_slots = diagonal_slots
+
+    def matrix(self, data):
+        """Wrap fresh ``data`` in a CSR matrix sharing this pattern."""
+
+        return csr_matrix(
+            (data, self.indices.copy(), self.indptr.copy()), shape=self.shape
+        )
+
+
+def _build_assembly_pattern(cv, kind, internal_axes=(), periodic_axes=(),
+                            diagonal=None):
+    """Build the CSR pattern for one assembly configuration.
+
+    ``kind`` is "internal", "periodic", or "full".  For "full", the
+    pattern contains exactly the entries the legacy sparse-addition
+    chain would have stored: internal face pairs for ``internal_axes``,
+    periodic seam pairs for ``periodic_axes``, and - when ``diagonal``
+    is "boundary" - one diagonal entry per boundary-adjacent cell, or
+    when ``diagonal`` is "all" one diagonal entry per cell (the flux
+    Jacobian appends a full diagonal).  It is produced by emitting
+    those COO entries, converting once to CSR, and recording where
+    each emitted entry landed.
+    """
+
+    cell_ids = cv.cell_ids
+    n_cells = cell_ids.size
+
+    rows_parts = []
+    cols_parts = []
+    segments = {}
+    offset = 0
+
+    def emit(name, rows, cols):
+        nonlocal offset
+        rows = np.asarray(rows).ravel()
+        cols = np.asarray(cols).ravel()
+        segments[name] = (offset, offset + rows.size)
+        offset += rows.size
+        rows_parts.append(rows)
+        cols_parts.append(cols)
+
+    if kind in ("internal", "full"):
+        for axis in internal_axes:
+            p, n, _face = cv.internal_face_slices(axis)
+            p_ids = cell_ids[p].ravel()
+            n_ids = cell_ids[n].ravel()
+            emit(f"internal:{axis}:pp", p_ids, p_ids)
+            emit(f"internal:{axis}:nn", n_ids, n_ids)
+            emit(f"internal:{axis}:pn", p_ids, n_ids)
+            emit(f"internal:{axis}:np", n_ids, p_ids)
+
+    if kind in ("periodic", "full"):
+        for axis in periodic_axes:
+            last, first, _lower, _upper = cv.periodic_face_slices(axis)
+            last_ids = cell_ids[last].ravel()
+            first_ids = cell_ids[first].ravel()
+            emit(f"periodic:{axis}:ll", last_ids, last_ids)
+            emit(f"periodic:{axis}:ff", first_ids, first_ids)
+            emit(f"periodic:{axis}:lf", last_ids, first_ids)
+            emit(f"periodic:{axis}:fl", first_ids, last_ids)
+
+    diagonal_cells = np.empty(0, dtype=int)
+    if kind == "full" and diagonal == "all":
+        diagonal_cells = np.arange(n_cells)
+        emit("diagonal", diagonal_cells, diagonal_cells)
+    elif kind == "full" and diagonal == "boundary":
+        touched = []
+        for axis in range(cv.ndim):
+            for side in ("lower", "upper"):
+                cell, _face = cv.boundary_face_slices(axis, side)
+                touched.append(cell_ids[cell].ravel())
+        diagonal_cells = np.unique(np.concatenate(touched)) if touched \
+            else np.empty(0, dtype=int)
+        emit("diagonal", diagonal_cells, diagonal_cells)
+
+    if rows_parts:
+        rows = np.concatenate(rows_parts)
+        cols = np.concatenate(cols_parts)
+        pattern_coo = coo_matrix(
+            (np.ones(rows.size), (rows, cols)), shape=(n_cells, n_cells)
+        )
+    else:
+        rows = cols = np.empty(0, dtype=int)
+        pattern_coo = coo_matrix((n_cells, n_cells), dtype=float)
+
+    csr = pattern_coo.tocsr()
+
+    # CSR keys (row * N + col) are sorted because CSR indices are
+    # sorted within each row, so one searchsorted maps every emitted
+    # COO entry to its CSR slot.
+    row_index = np.repeat(
+        np.arange(n_cells, dtype=np.int64), np.diff(csr.indptr)
+    )
+    sorted_keys = row_index * n_cells + csr.indices.astype(np.int64)
+    coo_keys = rows.astype(np.int64) * n_cells + cols.astype(np.int64)
+    all_slots = np.searchsorted(sorted_keys, coo_keys)
+
+    def segment_slots(name):
+        start, stop = segments[name]
+        return all_slots[start:stop]
+
+    internal_slots = {}
+    if kind in ("internal", "full"):
+        for axis in internal_axes:
+            internal_slots[axis] = (
+                segment_slots(f"internal:{axis}:pp"),
+                segment_slots(f"internal:{axis}:nn"),
+                segment_slots(f"internal:{axis}:pn"),
+                segment_slots(f"internal:{axis}:np"),
+            )
+
+    periodic_slots = {}
+    if kind in ("periodic", "full"):
+        for axis in periodic_axes:
+            periodic_slots[axis] = (
+                    segment_slots(f"periodic:{axis}:ll"),
+                    segment_slots(f"periodic:{axis}:ff"),
+                    segment_slots(f"periodic:{axis}:lf"),
+                    segment_slots(f"periodic:{axis}:fl"),
+                )
+
+    diagonal_slots = (
+        segment_slots("diagonal") if kind == "full" and diagonal else None
+    )
+
+    return _AssemblyPattern(
+        shape=(n_cells, n_cells),
+        indices=csr.indices,
+        indptr=csr.indptr,
+        internal_slots=internal_slots,
+        periodic_slots=periodic_slots,
+        diagonal_cells=diagonal_cells,
+        diagonal_slots=diagonal_slots,
+    )
+
+
+def _get_assembly_pattern(cv, kind, internal_axes=(), periodic_axes=(),
+                          diagonal=None):
+    """Return the cached pattern for this configuration, building it once."""
+
+    key = (kind, tuple(internal_axes), tuple(periodic_axes), diagonal)
+
+    cache = getattr(cv, "_assembly_patterns", None)
+    if cache is None:
+        try:
+            cache = {}
+            cv._assembly_patterns = cache
+        except (AttributeError, TypeError):
+            return _build_assembly_pattern(
+                cv, kind, internal_axes, periodic_axes, diagonal
+            )
+
+    pattern = cache.get(key)
+    if pattern is None:
+        pattern = _build_assembly_pattern(
+            cv, kind, internal_axes, periodic_axes, diagonal
+        )
+        cache[key] = pattern
+    return pattern
+
+
+def _accumulate_internal(cv, pattern, data, internal_conductances):
+    """Validate internal conductances and add them into ``data``."""
 
     for axis, conductances in internal_conductances.items():
         p, n, face = cv.internal_face_slices(axis)
@@ -29,39 +245,47 @@ def assemble_internal_conduction(cv, internal_conductances):
         if np.any(conductances < 0.0):
             raise ValueError("Conductances must be non-negative.")
 
-        p_ids = cell_ids[p].ravel()
-        n_ids = cell_ids[n].ravel()
         g = conductances.ravel()
+        pp, nn, pn, np_ = pattern.internal_slots[axis]
+        data[pp] += g
+        data[nn] += g
+        data[pn] -= g
+        data[np_] -= g
 
-        rows.extend((p_ids, n_ids, p_ids, n_ids))
-        cols.extend((p_ids, n_ids, n_ids, p_ids))
-        data.extend((g, g, -g, -g))
 
-    if data:
-        matrix = coo_matrix(
-            (
-                np.concatenate(data),
-                (np.concatenate(rows), np.concatenate(cols)),
-            ),
-            shape=(cell_ids.size, cell_ids.size),
+def _accumulate_periodic(cv, pattern, data, periodic_conductances):
+    """Validate periodic conductances and add them into ``data``."""
+
+    for axis, conductances in periodic_conductances.items():
+        last, first, lower, upper = cv.periodic_face_slices(axis)
+
+        expected_shape = cv.face_areas[axis][lower].shape
+
+        g = _face_group(
+            conductances, expected_shape, f"Periodic conductances for axis {axis}"
         )
-    else:
-        matrix = coo_matrix(
-            (cell_ids.size, cell_ids.size),
-            dtype=float,
-        )
 
-    return matrix.tocsr()
+        if not np.all(np.isfinite(g)) or np.any(g < 0.0):
+            raise ValueError("Periodic conductances must be finite and non-negative.")
+
+        g = g.ravel()
+        ll, ff, lf, fl = pattern.periodic_slots[axis]
+        data[ll] += g
+        data[ff] += g
+        data[lf] -= g
+        data[fl] -= g
 
 
-def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperatures):
-    """Assemble prescribed-temperature boundary contributions."""
+def _temperature_boundary_terms(cv, boundary_conductances, boundary_temperatures):
+    """Validate temperature boundaries; return ``(terms, rhs)``.
+
+    Each term is ``(key, ids, g, tb)`` with the face-group values
+    ravelled in face order; ``rhs`` accumulates ``g * tb`` per cell.
+    """
+
     cell_ids = cv.cell_ids
-
-    rows = []
-    cols = []
-    data = []
     rhs = np.zeros(cell_ids.size, dtype=float)
+    terms = []
 
     if set(boundary_conductances) != set(boundary_temperatures):
         raise ValueError("Conductance and temperature boundary keys must match.")
@@ -70,15 +294,21 @@ def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperat
         axis, side = key
         cell, face = cv.boundary_face_slices(axis, side)
 
-        g = np.asarray(conductances, dtype=float)
-        tb = np.asarray(boundary_temperatures[key], dtype=float)
-
         expected_shape = cv.face_areas[axis][face].shape
 
-        if g.shape != expected_shape or tb.shape != expected_shape:
+        try:
+            g = _face_group(
+                conductances, expected_shape, f"Boundary conductances for {key}"
+            )
+            tb = _face_group(
+                boundary_temperatures[key],
+                expected_shape,
+                f"Boundary temperatures for {key}",
+            )
+        except ValueError:
             raise ValueError(
                 f"Boundary fields for {key} must have shape {expected_shape}."
-            )
+            ) from None
 
         if not np.all(np.isfinite(g)) or np.any(g < 0.0):
             raise ValueError("Boundary conductances must be finite and non-negative.")
@@ -90,25 +320,43 @@ def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperat
         g = g.ravel()
         tb = tb.ravel()
 
-        rows.append(ids)
-        cols.append(ids)
-        data.append(g)
-
+        terms.append((key, ids, g, tb))
         np.add.at(rhs, ids, g * tb)
 
-    if data:
-        matrix = coo_matrix(
-            (
-                np.concatenate(data),
-                (np.concatenate(rows), np.concatenate(cols)),
-            ),
-            shape=(cell_ids.size, cell_ids.size),
-        ).tocsr()
-    else:
-        matrix = coo_matrix(
-            (cell_ids.size, cell_ids.size),
-            dtype=float,
-        ).tocsr()
+    return terms, rhs
+
+
+def assemble_internal_conduction(cv, internal_conductances):
+    """Assemble internal conductive-face contributions into a CSR matrix."""
+
+    pattern = _get_assembly_pattern(
+        cv, "internal", internal_axes=tuple(internal_conductances)
+    )
+    data = np.zeros(pattern.nnz, dtype=float)
+    _accumulate_internal(cv, pattern, data, internal_conductances)
+    return pattern.matrix(data)
+
+
+def assemble_temperature_boundaries(cv, boundary_conductances, boundary_temperatures):
+    """Assemble prescribed-temperature boundary contributions."""
+
+    terms, rhs = _temperature_boundary_terms(
+        cv, boundary_conductances, boundary_temperatures
+    )
+
+    n_cells = cv.cell_ids.size
+    diagonal = np.zeros(n_cells, dtype=float)
+    for _key, ids, g, _tb in terms:
+        np.add.at(diagonal, ids, g)
+
+    # Only boundary-adjacent cells carry a stored diagonal entry, as
+    # after the legacy COO-to-CSR conversion.
+    touched = np.unique(np.concatenate([ids for _k, ids, _g, _t in terms])) \
+        if terms else np.empty(0, dtype=int)
+    indptr = np.searchsorted(touched, np.arange(n_cells + 1))
+    matrix = csr_matrix(
+        (diagonal[touched], touched, indptr), shape=(n_cells, n_cells)
+    )
 
     return matrix, rhs
 
@@ -121,13 +369,11 @@ def assemble_heat_flux_boundaries(cv, inward_heat_fluxes):
     for (axis, side), flux in inward_heat_fluxes.items():
         cell, face = cv.boundary_face_slices(axis, side)
 
-        q = np.asarray(flux, dtype=float)
         area = cv.face_areas[axis][face]
 
-        if q.shape != area.shape:
-            raise ValueError(
-                f"Heat flux for axis {axis}, side {side} must have shape {area.shape}."
-            )
+        q = _face_group(
+            flux, area.shape, f"Heat flux for axis {axis}, side {side}"
+        )
 
         if not np.all(np.isfinite(q)):
             raise ValueError("Heat fluxes must be finite.")
@@ -158,50 +404,81 @@ def assemble_heat_generation(cv, volumetric_heat_generation):
 def assemble_periodic_conduction(cv, periodic_conductances):
     """Assemble periodic conductive connections into a CSR matrix."""
 
-    cell_ids = cv.cell_ids
+    pattern = _get_assembly_pattern(
+        cv, "periodic", periodic_axes=tuple(periodic_conductances)
+    )
+    data = np.zeros(pattern.nnz, dtype=float)
+    _accumulate_periodic(cv, pattern, data, periodic_conductances)
+    return pattern.matrix(data)
 
-    rows = []
-    cols = []
-    data = []
 
-    for axis, conductances in periodic_conductances.items():
-        last, first, lower, upper = cv.periodic_face_slices(axis)
+def _accumulate_conduction(
+    cv,
+    pattern,
+    data,
+    internal_conductances=None,
+    boundary_conductances=None,
+    boundary_temperatures=None,
+    inward_heat_fluxes=None,
+    periodic_conductances=None,
+    volumetric_heat_generation=None,
+):
+    """Add every conduction contribution into ``data``; return the RHS.
 
-        g = np.asarray(conductances, dtype=float)
-        expected_shape = cv.face_areas[axis][lower].shape
+    Contributions are validated and accumulated in the legacy order
+    (internal, boundary, heat flux, periodic, generation) so both
+    floating-point sums and error precedence are unchanged.
+    """
 
-        if g.shape != expected_shape:
-            raise ValueError(
-                f"Periodic conductances for axis {axis} "
-                f"must have shape {expected_shape}."
-            )
+    n_cells = int(np.prod(cv.shape))
+    rhs = np.zeros(n_cells, dtype=float)
 
-        if not np.all(np.isfinite(g)) or np.any(g < 0.0):
-            raise ValueError("Periodic conductances must be finite and non-negative.")
+    if internal_conductances is not None:
+        _accumulate_internal(cv, pattern, data, internal_conductances)
 
-        last_ids = cell_ids[last].ravel()
-        first_ids = cell_ids[first].ravel()
-        g = g.ravel()
-
-        rows.extend((last_ids, first_ids, last_ids, first_ids))
-        cols.extend((last_ids, first_ids, first_ids, last_ids))
-        data.extend((g, g, -g, -g))
-
-    if data:
-        matrix = coo_matrix(
-            (
-                np.concatenate(data),
-                (np.concatenate(rows), np.concatenate(cols)),
-            ),
-            shape=(cell_ids.size, cell_ids.size),
-        )
-    else:
-        matrix = coo_matrix(
-            (cell_ids.size, cell_ids.size),
-            dtype=float,
+    if (boundary_conductances is None) != (boundary_temperatures is None):
+        raise ValueError(
+            "Boundary conductances and temperatures must be provided together."
         )
 
-    return matrix.tocsr()
+    if boundary_conductances is not None:
+        terms, boundary_rhs = _temperature_boundary_terms(
+            cv, boundary_conductances, boundary_temperatures
+        )
+        rhs += boundary_rhs
+        if terms:
+            # Sum the boundary diagonal separately, then add it,
+            # mirroring the legacy sparse-addition order bit for bit.
+            boundary_diagonal = np.zeros(n_cells, dtype=float)
+            for _key, ids, g, _tb in terms:
+                np.add.at(boundary_diagonal, ids, g)
+            data[pattern.diagonal_slots] += boundary_diagonal[
+                pattern.diagonal_cells
+            ]
+
+    if inward_heat_fluxes is not None:
+        rhs += assemble_heat_flux_boundaries(cv, inward_heat_fluxes)
+
+    if periodic_conductances is not None:
+        _accumulate_periodic(cv, pattern, data, periodic_conductances)
+
+    if volumetric_heat_generation is not None:
+        rhs += assemble_heat_generation(cv, volumetric_heat_generation)
+
+    return rhs
+
+
+def _conduction_pattern(cv, internal_conductances, periodic_conductances,
+                        diagonal):
+    """Cached full pattern for the supplied contribution groups."""
+
+    return _get_assembly_pattern(
+        cv,
+        "full",
+        internal_axes=tuple(internal_conductances or ()),
+        periodic_axes=tuple(periodic_conductances or ()),
+        diagonal=diagonal,
+    )
 
 
 def assemble_steady_conduction_system(
@@ -214,38 +491,44 @@ def assemble_steady_conduction_system(
     volumetric_heat_generation=None,
 ):
     """Assemble the steady conduction system A*T = b."""
-    n_cells = int(np.prod(cv.shape))
 
-    matrix = csr_matrix((n_cells, n_cells), dtype=float)
-    rhs = np.zeros(n_cells, dtype=float)
+    if not internal_conductances and not boundary_conductances \
+            and not periodic_conductances:
+        # No matrix contributions: the legacy empty-system path, which
+        # only needs cv.shape (and cell_volumes for heat generation),
+        # so duck-typed control volumes keep working.
+        if (boundary_conductances is None) != (boundary_temperatures is None):
+            raise ValueError(
+                "Boundary conductances and temperatures must be provided together."
+            )
+        n_cells = int(np.prod(cv.shape))
+        rhs = np.zeros(n_cells, dtype=float)
+        if inward_heat_fluxes is not None:
+            rhs += assemble_heat_flux_boundaries(cv, inward_heat_fluxes)
+        if volumetric_heat_generation is not None:
+            rhs += assemble_heat_generation(cv, volumetric_heat_generation)
+        return csr_matrix((n_cells, n_cells), dtype=float), rhs
 
-    if internal_conductances is not None:
-        matrix += assemble_internal_conduction(cv, internal_conductances)
+    pattern = _conduction_pattern(
+        cv,
+        internal_conductances,
+        periodic_conductances,
+        diagonal="boundary" if boundary_conductances else None,
+    )
+    data = np.zeros(pattern.nnz, dtype=float)
+    rhs = _accumulate_conduction(
+        cv,
+        pattern,
+        data,
+        internal_conductances=internal_conductances,
+        boundary_conductances=boundary_conductances,
+        boundary_temperatures=boundary_temperatures,
+        inward_heat_fluxes=inward_heat_fluxes,
+        periodic_conductances=periodic_conductances,
+        volumetric_heat_generation=volumetric_heat_generation,
+    )
 
-    if (boundary_conductances is None) != (boundary_temperatures is None):
-        raise ValueError(
-            "Boundary conductances and temperatures must be provided together."
-        )
-
-    if boundary_conductances is not None:
-        boundary_matrix, boundary_rhs = assemble_temperature_boundaries(
-            cv,
-            boundary_conductances,
-            boundary_temperatures,
-        )
-        matrix += boundary_matrix
-        rhs += boundary_rhs
-
-    if inward_heat_fluxes is not None:
-        rhs += assemble_heat_flux_boundaries(cv, inward_heat_fluxes)
-
-    if periodic_conductances is not None:
-        matrix += assemble_periodic_conduction(cv, periodic_conductances)
-
-    if volumetric_heat_generation is not None:
-        rhs += assemble_heat_generation(cv, volumetric_heat_generation)
-
-    return matrix.tocsr(), rhs
+    return pattern.matrix(data), rhs
 
 
 def assemble_transient_conduction_system(
@@ -296,8 +579,37 @@ def assemble_transient_conduction_system(
     if not np.all(np.isfinite(old_temperature)):
         raise ValueError("old_temperature must contain finite values.")
 
-    conduction, source = assemble_steady_conduction_system(
+    if not internal_conductances and not boundary_conductances \
+            and not periodic_conductances:
+        # Storage-only system: the legacy path, which only needs
+        # cv.shape and cv.cell_volumes from the control volume.  The
+        # conduction terms below are all empty, so theta-scaling and
+        # the theta < 1 operator term contribute nothing.
+        source = np.zeros(int(np.prod(cv.shape)), dtype=float)
+        if inward_heat_fluxes is not None:
+            source += assemble_heat_flux_boundaries(cv, inward_heat_fluxes)
+        if volumetric_heat_generation is not None:
+            source += assemble_heat_generation(cv, volumetric_heat_generation)
+
+        storage = cell_transient_coefficient(cv, density, specific_heat, dt)
+        rhs = storage.ravel() * old_temperature.ravel() + source
+        return diags(storage.ravel(), format="csr").tocsr(), rhs
+
+    # Assemble the conduction operator straight into a pattern whose
+    # diagonal covers every cell, so the storage term folds into the
+    # same data vector instead of a separate diags() + sparse addition
+    # (identical per-entry arithmetic: theta * K, then + storage).
+    pattern = _conduction_pattern(
         cv,
+        internal_conductances,
+        periodic_conductances,
+        diagonal="all",
+    )
+    data = np.zeros(pattern.nnz, dtype=float)
+    source = _accumulate_conduction(
+        cv,
+        pattern,
+        data,
         internal_conductances=internal_conductances,
         boundary_conductances=boundary_conductances,
         boundary_temperatures=boundary_temperatures,
@@ -308,19 +620,21 @@ def assemble_transient_conduction_system(
 
     storage = cell_transient_coefficient(cv, density, specific_heat, dt)
 
-    matrix = (theta * conduction + diags(storage.ravel(), format="csr")).tocsr()
-
     rhs = storage.ravel() * old_temperature.ravel()
 
     if theta < 1.0:
         # The conduction operator is weighted between the old and new
         # temperature; the source is constant over the step and carries
         # a total weight of one.
+        conduction = pattern.matrix(data)
         rhs = rhs - (1.0 - theta) * (conduction @ old_temperature.ravel())
+        data = theta * data
+
+    data[pattern.diagonal_slots] += storage.ravel()
 
     rhs = rhs + source
 
-    return matrix, rhs
+    return pattern.matrix(data), rhs
 
 
 def cell_thermal_capacitance(cv, density, specific_heat):
@@ -492,15 +806,21 @@ def steady_conduction_diagonal(
             axis, side = key
             cell, face = cv.boundary_face_slices(axis, side)
 
-            g = np.asarray(conductances, dtype=float)
-            tb = np.asarray(boundary_temperatures[key], dtype=float)
-
             expected_shape = cv.face_areas[axis][face].shape
 
-            if g.shape != expected_shape or tb.shape != expected_shape:
+            try:
+                g = _face_group(
+                    conductances, expected_shape, f"Boundary conductances for {key}"
+                )
+                tb = _face_group(
+                    boundary_temperatures[key],
+                    expected_shape,
+                    f"Boundary temperatures for {key}",
+                )
+            except ValueError:
                 raise ValueError(
                     f"Boundary fields for {key} must have shape {expected_shape}."
-                )
+                ) from None
 
             if not np.all(np.isfinite(g)) or np.any(g < 0.0):
                 raise ValueError("Boundary conductances must be finite and non-negative.")
@@ -514,14 +834,11 @@ def steady_conduction_diagonal(
         for axis, conductances in periodic_conductances.items():
             last, first, lower, upper = cv.periodic_face_slices(axis)
 
-            g = np.asarray(conductances, dtype=float)
             expected_shape = cv.face_areas[axis][lower].shape
 
-            if g.shape != expected_shape:
-                raise ValueError(
-                    f"Periodic conductances for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            g = _face_group(
+                conductances, expected_shape, f"Periodic conductances for axis {axis}"
+            )
 
             if not np.all(np.isfinite(g)) or np.any(g < 0.0):
                 raise ValueError("Periodic conductances must be finite and non-negative.")

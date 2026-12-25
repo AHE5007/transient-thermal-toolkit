@@ -92,26 +92,36 @@ class ControlVolume:
         return tuple(p), tuple(n), tuple(face)
 
     def boundary_face_slices(self, axis, side):
-        """Return adjacent-cell and boundary-face indexing tuples."""
+        """Return adjacent-cell and boundary-face indexing tuples.
+
+        Both tuples keep ``axis`` as a length-1 slice, so the selected
+        cells and the selected faces have the shape of the mesh with ``1``
+        on ``axis`` -- the same layout as ``face_areas[axis][face]`` and
+        as every boundary array of :mod:`tat.fvm.face_flux`.
+        """
         axis = self._validate_axis(axis)
 
         if side not in ("lower", "upper"):
             raise ValueError("Side must be 'lower' or 'upper'.")
 
+        # ``:1`` selects the first entry and ``-1:`` the last; ``slice(-1, 0)``
+        # would select nothing.
+        along = slice(None, 1) if side == "lower" else slice(-1, None)
+
         cell = [slice(None)] * self.ndim
         face = [slice(None)] * self.ndim
 
-        if side == "lower":
-            cell[axis] = 0
-            face[axis] = 0
-        else:
-            cell[axis] = -1
-            face[axis] = -1
+        cell[axis] = along
+        face[axis] = along
 
         return tuple(cell), tuple(face)
 
     def periodic_face_slices(self, axis):
-        """Return last/first cells and the two periodic seam faces."""
+        """Return last/first cells and the two periodic seam faces.
+
+        Every tuple keeps ``axis`` as a length-1 slice (see
+        :meth:`boundary_face_slices`).
+        """
         axis = self._validate_axis(axis)
 
         if not self.periodic_axes[axis]:
@@ -122,10 +132,10 @@ class ControlVolume:
         lower_face = [slice(None)] * self.ndim
         upper_face = [slice(None)] * self.ndim
 
-        last_cell[axis] = -1
-        first_cell[axis] = 0
-        lower_face[axis] = 0
-        upper_face[axis] = -1
+        last_cell[axis] = slice(-1, None)
+        first_cell[axis] = slice(None, 1)
+        lower_face[axis] = slice(None, 1)
+        upper_face[axis] = slice(-1, None)
 
         return (
             tuple(last_cell),

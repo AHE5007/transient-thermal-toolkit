@@ -7,11 +7,17 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        os: [ubuntu-latest]
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.11"
+          - os: macos-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v4
@@ -24,10 +30,19 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[visualization]" pytest ruff
+          python -m pip install -e ".[visualization]" pytest ruff coverage
+
+      - name: Install PyAMG (optional extra, enables the AMG tests)
+        continue-on-error: true
+        run: "python -m pip install --only-binary :all: pyamg"
 
       - name: Lint
         run: ruff check src tests examples
 
       - name: Test
-        run: pytest -q
+        run: coverage run -m pytest -q
+
+      - name: Coverage report
+        if: always()
+        continue-on-error: true
+        run: coverage report --show-missing

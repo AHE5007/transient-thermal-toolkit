@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tat"
-version = "0.3.2"
+version = "0.3.3"
 authors = [
     {name = "Amir H. Ekrami", email = "github.a.h.ekrami@gmail.com"},
     ]
@@ -12,6 +12,7 @@ maintainers = [
     {name = "Amir H. Ekrami", email = "github.a.h.ekrami@gmail.com"},
 ]    
 description = "Transient Thermal Analysis Toolkit"
+license = {text = "MIT"}
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
@@ -22,6 +23,9 @@ dependencies = [
 visualization = [
     "matplotlib>=3.10.9",
 ]
+amg = [
+    "pyamg>=5.0",
+]
 
 [dependency-groups]
 dev = [
@@ -31,6 +35,9 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.coverage.run]
+source = ["tat"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

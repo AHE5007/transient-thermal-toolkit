@@ -385,12 +385,6 @@ def plot_temperature_contours(
 
     selected_steps = np.atleast_1d(steps)
 
-    color_min, color_max = _temperature_color_limits(
-    temperatures[selected_steps],
-    vmin=vmin,
-    vmax=vmax,
-    )
-
     if selected_steps.size == 0:
         raise ValueError("At least one time step must be selected.")
 
@@ -402,6 +396,12 @@ def plot_temperature_contours(
 
     if np.unique(selected_steps).size != selected_steps.size:
         raise ValueError("Selected time steps must be unique.")
+
+    color_min, color_max = _temperature_color_limits(
+    temperatures[selected_steps],
+    vmin=vmin,
+    vmax=vmax,
+    )
 
     if not isinstance(levels, (int, np.integer)) or levels < 2:
         raise ValueError("levels must be an integer greater than or equal to 2.")

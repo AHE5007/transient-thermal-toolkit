@@ -99,6 +99,92 @@ def make_ilu_preconditioner(matrix, *, drop_tol=1e-4, fill_factor=10.0):
     )
 
 
+def make_amg_preconditioner(
+    matrix, *, strength=None, max_levels=None, max_coarse=None, cycle="V"
+):
+    """Build an algebraic-multigrid preconditioner using PyAMG.
+
+    Smoothed-aggregation AMG (``pyamg.smoothed_aggregation_solver``) used
+    as one ``cycle`` (default V-cycle) preconditioner.  Requires the
+    optional PyAMG dependency: ``pip install tat[amg]``.  AMG is designed
+    for the elliptic M-matrices of conduction systems, where it gives
+    mesh-independent Krylov iteration counts; the hierarchy setup cost is
+    paid once per matrix.
+
+    With CG the system should be symmetric positive definite (constant
+    properties); for non-symmetric systems (e.g. a temperature-dependent
+    Jacobian) prefer GMRES or BiCGSTAB.
+
+    ``strength``, ``max_levels`` and ``max_coarse`` are passed through to
+    ``pyamg.smoothed_aggregation_solver`` when given.
+    """
+    if not issparse(matrix):
+        raise TypeError("AMG preconditioning requires a SciPy sparse matrix.")
+    if matrix.ndim != 2 or matrix.shape[0] != matrix.shape[1]:
+        raise ValueError("matrix must be square.")
+    if matrix.shape[0] == 0:
+        raise ValueError("matrix must not be empty.")
+    if not np.all(np.isfinite(matrix.data)):
+        raise ValueError("matrix must contain only finite values.")
+    if cycle not in ("V", "W", "F"):
+        raise ValueError("cycle must be 'V', 'W' or 'F'.")
+
+    try:
+        import pyamg
+    except ImportError as exc:
+        raise ImportError(
+            "AMG preconditioning requires PyAMG; install it with "
+            "'pip install pyamg' or 'pip install tat[amg]'."
+        ) from exc
+
+    kwargs = {}
+    if strength is not None:
+        kwargs["strength"] = strength
+    if max_levels is not None:
+        kwargs["max_levels"] = max_levels
+    if max_coarse is not None:
+        kwargs["max_coarse"] = max_coarse
+
+    hierarchy = pyamg.smoothed_aggregation_solver(matrix.tocsr(), **kwargs)
+    return hierarchy.aspreconditioner(cycle=cycle)
+
+
+def make_preconditioner(name, matrix):
+    """Build a named preconditioner: ``"jacobi"``, ``"ilu"`` or ``"amg"``."""
+    factories = {
+        "jacobi": make_jacobi_preconditioner,
+        "ilu": make_ilu_preconditioner,
+        "amg": make_amg_preconditioner,
+    }
+    key = str(name).lower()
+    if key not in factories:
+        raise ValueError(
+            f"preconditioner must be one of {sorted(factories)}; got {name!r}."
+        )
+    return factories[key](matrix)
+
+
+def resolve_preconditioner(solver_options, matrix):
+    """Split driver ``solver_options`` into ``(options, preconditioner)``.
+
+    Accepts either an explicit ``"M"`` preconditioner (passed through
+    unchanged, for backward compatibility) or a ``"preconditioner"`` name
+    understood by :func:`make_preconditioner`; supplying both is an error.
+    The returned options contain neither key, and the caller's dict is not
+    modified.
+    """
+    options = dict(solver_options or {})
+    name = options.pop("preconditioner", None)
+    explicit = options.pop("M", None)
+    if name is not None and explicit is not None:
+        raise ValueError(
+            "Pass only one of the 'M' and 'preconditioner' solver options."
+        )
+    if name is not None:
+        return options, make_preconditioner(name, matrix)
+    return options, explicit
+
+
 def solve_iterative(
     matrix,
     rhs,
@@ -250,7 +336,10 @@ def solve_iterative(
 
 __all__ = [
     "IterativeSolveResult",
+    "make_amg_preconditioner",
     "make_ilu_preconditioner",
     "make_jacobi_preconditioner",
+    "make_preconditioner",
+    "resolve_preconditioner",
     "solve_iterative",
 ]

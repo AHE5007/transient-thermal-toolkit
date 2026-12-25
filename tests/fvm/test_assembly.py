@@ -2,9 +2,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from scipy.sparse import csr_matrix
 
-import tat.fvm.assembly as assembly
 from tat.fvm.assembly import (
     assemble_heat_flux_boundaries,
     assemble_heat_generation,
@@ -154,7 +152,7 @@ def test_heat_flux_boundary_assembly_2d():
 
     rhs = assemble_heat_flux_boundaries(
         cv,
-        {(0, "lower"): np.full(3, 4.0)},
+        {(0, "lower"): np.full((1, 3), 4.0)},
     )
 
     expected = np.zeros(cv.shape)
@@ -211,7 +209,7 @@ def test_periodic_conduction_assembly():
 
     matrix = assemble_periodic_conduction(
         cv,
-        {1: np.array([[4.0]])},
+        {1: np.array([[[4.0]]])},
     )
 
     expected = np.array(
@@ -307,7 +305,7 @@ def test_combined_conduction_matrix_symmetry_and_conservation():
         if cv.face_areas[axis][cv.internal_face_slices(axis)[2]].size
     }
 
-    periodic = {1: np.full((2, 1), 3.0)}
+    periodic = {1: np.full((2, 1, 1), 3.0)}
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -393,8 +391,11 @@ def test_analytical_cylindrical_radial_conduction():
     lower_g = k / np.log(r[0] / r_inner)
     upper_g = k / np.log(r_outer / r[-1])
 
-    lower_shape = cv.face_areas[0][0, :, :].shape
-    upper_shape = cv.face_areas[0][-1, :, :].shape
+    _, lower_face = cv.boundary_face_slices(0, "lower")
+    _, upper_face = cv.boundary_face_slices(0, "upper")
+
+    lower_shape = cv.face_areas[0][lower_face].shape
+    upper_shape = cv.face_areas[0][upper_face].shape
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -447,8 +448,11 @@ def test_analytical_spherical_radial_conduction():
     lower_g = k * delta_omega / (1.0 / r_inner - 1.0 / r[0])
     upper_g = k * delta_omega / (1.0 / r[-1] - 1.0 / r_outer)
 
-    lower_shape = cv.face_areas[0][0, :, :].shape
-    upper_shape = cv.face_areas[0][-1, :, :].shape
+    _, lower_face = cv.boundary_face_slices(0, "lower")
+    _, upper_face = cv.boundary_face_slices(0, "upper")
+
+    lower_shape = cv.face_areas[0][lower_face].shape
+    upper_shape = cv.face_areas[0][upper_face].shape
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -482,7 +486,7 @@ def test_periodic_connections_in_steady_system():
     )
     cv = ControlVolume(mesh)
 
-    periodic_g = np.array([[3.0]])
+    periodic_g = np.array([[[3.0]]])
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -844,26 +848,17 @@ def test_transient_assembly_storage_only():
     )
 
 
-def test_transient_assembly_adds_to_steady_system(monkeypatch):
-    cv = SimpleNamespace(
-        shape=(2,),
-        cell_volumes=np.array([1.0, 2.0]),
+def test_transient_assembly_adds_to_steady_system():
+    mesh = CartesianMesh(
+        bounds=((0.0, 2.0),),
+        cells=(2,),
     )
+    cv = ControlVolume(mesh)
 
-    steady_matrix = csr_matrix([
-        [2.0, -2.0],
-        [-2.0, 2.0],
-    ])
+    internal = {0: np.array([2.0])}
 
-    steady_rhs = np.array([10.0, 20.0])
-
-    def mock_steady_assembly(cv, **kwargs):
-        return steady_matrix.copy(), steady_rhs.copy()
-
-    monkeypatch.setattr(
-        assembly,
-        "assemble_steady_conduction_system",
-        mock_steady_assembly,
+    steady_matrix, steady_rhs = assemble_steady_conduction_system(
+        cv, internal_conductances=internal
     )
 
     rho = 1000.0
@@ -872,7 +867,7 @@ def test_transient_assembly_adds_to_steady_system(monkeypatch):
     old_temperature = np.array([300.0, 400.0])
 
     matrix, rhs = assemble_transient_conduction_system(
-        cv, rho, cp, dt, old_temperature
+        cv, rho, cp, dt, old_temperature, internal_conductances=internal
     )
 
     coefficient = rho * cp * cv.cell_volumes / dt
@@ -882,7 +877,6 @@ def test_transient_assembly_adds_to_steady_system(monkeypatch):
 
     np.testing.assert_allclose(matrix.toarray(), expected_matrix)
     np.testing.assert_allclose(rhs, expected_rhs)
-
 
 def test_transient_assembly_matrix_is_symmetric():
     cv = SimpleNamespace(
@@ -1278,12 +1272,12 @@ def test_steady_conduction_diagonal_matches_the_assembled_diagonal():
     internal = internal_conductances(cv, 15.0)
     periodic = periodic_conductances(cv, 15.0)
     conductances = {
-        (1, "lower"): np.full(6, 30.0),
-        (1, "upper"): np.full(6, 45.0),
+        (1, "lower"): np.full((6, 1), 30.0),
+        (1, "upper"): np.full((6, 1), 45.0),
     }
     temperatures = {
-        (1, "lower"): np.full(6, 400.0),
-        (1, "upper"): np.full(6, 300.0),
+        (1, "lower"): np.full((6, 1), 400.0),
+        (1, "upper"): np.full((6, 1), 300.0),
     }
 
     matrix, _ = assemble_steady_conduction_system(
@@ -1331,3 +1325,54 @@ def test_steady_conduction_diagonal_validates_like_the_assembly():
             boundary_conductances={(0, "lower"): np.array(-1.0)},
             boundary_temperatures={(0, "lower"): np.array(300.0)},
         )
+
+
+def test_assembly_pattern_is_cached_on_the_control_volume():
+    mesh = CartesianMesh(
+        bounds=((0.0, 2.0), (0.0, 3.0)),
+        cells=(3, 4),
+    )
+    cv = ControlVolume(mesh)
+    internal = {
+        0: np.full(cv.face_areas[0][1:-1, :].shape, 2.0),
+        1: np.full(cv.face_areas[1][:, 1:-1].shape, 3.0),
+    }
+
+    first = assemble_internal_conduction(cv, internal)
+    patterns_after_first = dict(cv._assembly_patterns)
+
+    second = assemble_internal_conduction(cv, internal)
+
+    # The sparsity pattern is built once and reused across calls.
+    assert patterns_after_first
+    assert all(
+        cv._assembly_patterns[key] is pattern
+        for key, pattern in patterns_after_first.items()
+    )
+    assert np.array_equal(first.data, second.data)
+
+
+def test_cached_pattern_results_are_independent():
+    mesh = CartesianMesh(
+        bounds=((0.0, 2.0),),
+        cells=(3,),
+    )
+    cv = ControlVolume(mesh)
+    internal = {0: np.array([2.0, 3.0])}
+
+    first = assemble_internal_conduction(cv, internal)
+    first.data[:] = 0.0
+    first.indices[0] = 0
+
+    second = assemble_internal_conduction(cv, internal)
+
+    expected = np.array(
+        [
+            [2.0, -2.0, 0.0],
+            [-2.0, 5.0, -3.0],
+            [0.0, -3.0, 3.0],
+        ]
+    )
+    # Mutating a returned matrix must not corrupt the cached pattern
+    # or later assemblies.
+    np.testing.assert_allclose(second.toarray(), expected)

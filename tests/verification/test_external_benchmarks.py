@@ -16,6 +16,11 @@ Benchmark Tests for Thermal Analysis*, 1986; also published as P18):
 
 Reference values and problem definitions are the ones quoted by
 Coreform/Abaqus, MOOSE and COMSOL in their own verification manuals.
+
+The file also carries constructed NAFEMS-*type* 3D cases (no published
+3D NAFEMS thermal target exists) checked against exact analytical
+solutions: a steady convection cube in the style of T4 and a transient
+cube heated on all faces.
 """
 
 import numpy as np
@@ -168,3 +173,147 @@ def test_nafems_t4_is_independent_of_the_direct_solver_ordering(ordering):
     value = float(np.interp(0.2, mesh.cell_centers[1], surface))
 
     assert abs(value - NAFEMS_T4_REFERENCE) / NAFEMS_T4_REFERENCE < 0.01
+
+
+# --------------------------------------------------------------------------
+# NAFEMS-type 3D benchmarks (constructed; exact analytical references)
+#
+# T3 and T4 above are published NAFEMS targets with reference values set
+# by third parties.  There is no published 3D NAFEMS thermal target, so
+# the cases below are NAFEMS-*type*: the same style of problem (T4's
+# convection boundaries carried into 3D; a transient cube heated on all
+# faces) checked against exact analytical solutions derived here, not
+# against values produced by this toolkit.
+# --------------------------------------------------------------------------
+
+def nafems_type_3d_steady(n):
+    """Cube with T4-style convection on the x faces, insulated elsewhere.
+
+    Exact solution is one-dimensional in x: a linear profile whose slope
+    is set by the series resistance 2/h + L/k.
+    """
+    length, conductivity, h = 0.5, 52.0, 750.0
+
+    mesh = CartesianMesh(
+        bounds=((0.0, length),) * 3, cells=(n, n, n)
+    )
+    cv = ControlVolume(mesh)
+    problem = ConductionProblem(
+        cv,
+        conductivity=conductivity,
+        density=1.0,
+        specific_heat=1.0,
+        boundary_conditions=[
+            Convection(0, "lower", h, 100.0),
+            Convection(0, "upper", h, 0.0),
+            Insulated(1, "lower"),
+            Insulated(1, "upper"),
+            Insulated(2, "lower"),
+            Insulated(2, "upper"),
+        ],
+    )
+
+    temperature = problem.solve_steady()
+
+    heat_flux = 100.0 / (2.0 / h + length / conductivity)
+    profile = (100.0 - heat_flux / h) - heat_flux * mesh.cell_centers[0] / conductivity
+    exact = np.broadcast_to(profile[:, None, None], temperature.shape)
+    return temperature, exact
+
+
+def test_nafems_type_3d_steady_convection_matches_exact_solution():
+    # The discrete solution reproduces the exact linear profile at the
+    # cell centres to solver precision (the profile is linear, so the
+    # finite-volume balance is exact for it on a uniform grid).
+    temperature, exact = nafems_type_3d_steady(16)
+    assert np.max(np.abs(temperature - exact)) < 1e-8
+
+
+def test_nafems_type_3d_steady_is_uniform_along_insulated_directions():
+    temperature, _ = nafems_type_3d_steady(12)
+    # No temperature variation along the insulated y/z directions.
+    assert np.max(np.std(temperature, axis=(1, 2))) < 1e-9
+
+
+def _slab_factor(positions, time_value, diffusivity, length, modes=81):
+    """1D slab series: unit initial temperature, zero-temperature faces."""
+    odd = np.arange(1, modes + 1, 2, dtype=float)
+    coefficients = 4.0 / (np.pi * odd)
+    decay = np.exp(
+        -diffusivity * np.pi**2 * odd**2 * time_value / length**2
+    )
+    sines = np.sin(odd[:, None] * np.pi * np.asarray(positions)[None, :] / length)
+    return np.sum((coefficients * decay)[:, None] * sines, axis=0)
+
+
+def nafems_type_3d_transient(n, dt):
+    """Cube initially at 300 K with every face suddenly held at 400 K.
+
+    The normalised exact solution factorises into a product of three
+    identical 1D slab factors.
+    """
+    length, conductivity, density, specific_heat = 0.10, 15.0, 7800.0, 500.0
+    diffusivity = conductivity / (density * specific_heat)
+    final_time = 300.0
+
+    mesh = CartesianMesh(
+        bounds=((0.0, length),) * 3, cells=(n, n, n)
+    )
+    cv = ControlVolume(mesh)
+    problem = ConductionProblem(
+        cv,
+        conductivity=conductivity,
+        density=density,
+        specific_heat=specific_heat,
+        boundary_conditions=[
+            PrescribedTemperature(axis, side, 400.0)
+            for axis in (0, 1, 2)
+            for side in ("lower", "upper")
+        ],
+    )
+
+    times = np.linspace(0.0, final_time, int(round(final_time / dt)) + 1)
+    result = problem.advance(
+        times, initial_temperature=300.0, theta=0.5, rannacher_steps=2
+    )
+    temperature = result.final_temperature
+
+    factor = _slab_factor(
+        mesh.cell_centers[0], final_time, diffusivity, length
+    )
+    exact = 400.0 - 100.0 * (
+        factor[:, None, None] * factor[None, :, None] * factor[None, None, :]
+    )
+    return temperature, exact
+
+
+def test_nafems_type_3d_transient_centre_matches_series_solution():
+    temperature, exact = nafems_type_3d_transient(24, dt=5.0)
+    centre = 12
+    error = abs(temperature[centre, centre, centre] - exact[centre, centre, centre])
+    # CN + Rannacher at this resolution is accurate to ~0.05 K; assert
+    # with a comfortable margin.
+    assert error < 0.2
+    assert np.max(np.abs(temperature - exact)) < 0.2
+
+
+def test_nafems_type_3d_transient_respects_cube_symmetry():
+    temperature, _ = nafems_type_3d_transient(12, dt=10.0)
+    # Every face sees the same history, so the discrete field must be
+    # invariant under axis permutations.
+    assert np.max(np.abs(temperature - temperature.transpose(1, 0, 2))) < 1e-8
+    assert np.max(np.abs(temperature - temperature.transpose(2, 1, 0))) < 1e-8
+
+
+def test_nafems_type_3d_transient_refines_towards_series_solution():
+    def centre_error(n, dt):
+        temperature, exact = nafems_type_3d_transient(n, dt)
+        centre = n // 2
+        return abs(
+            temperature[centre, centre, centre] - exact[centre, centre, centre]
+        )
+
+    coarse = centre_error(12, 10.0)
+    fine = centre_error(24, 5.0)
+    assert fine < coarse
+    assert fine < 0.2

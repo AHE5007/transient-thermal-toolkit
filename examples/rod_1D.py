@@ -1,3 +1,7 @@
+# 1-D rod demonstration: a short guided demonstration of the API on a textbook
+# problem with illustrative (not measured) data.  It is a demo,
+# not a validation result; see examples/README.md and
+# VERIFICATION.md for benchmark and application cases.
 import matplotlib.pyplot as plt
 import numpy as np
 

@@ -594,3 +594,100 @@ def test_plot_cell_temperature_history_2d_uses_stored_snapshots():
 
     import matplotlib.pyplot as plt
     plt.close(fig)
+
+
+# ---------------------------------------------------------------------
+# Input validation: malformed results and selections are rejected with
+# clear errors instead of producing misleading plots.
+# ---------------------------------------------------------------------
+
+
+def _bad_result(times, temperatures):
+    times = np.asarray(times, dtype=float)
+    temperatures = np.asarray(temperatures, dtype=float)
+    return TransientTimeSeriesResult(
+        times=times,
+        temperatures=temperatures,
+        residual_norms=np.zeros(max(len(times) - 1, 0)),
+        relative_residuals=np.zeros(max(len(times) - 1, 0)),
+    )
+
+
+def test_history_rejects_single_time_value(result):
+    bad = _bad_result([0.0], [[300.0, 310.0, 320.0]])
+    with pytest.raises(ValueError, match="at least two"):
+        plot_cell_temperature_history(bad, cell_indices=[0])
+
+
+def test_history_rejects_non_increasing_times(result):
+    bad = _bad_result([0.0, 0.0, 1.0], result.temperatures)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        plot_cell_temperature_history(bad, cell_indices=[0])
+
+
+def test_history_rejects_mismatched_lengths(result):
+    bad = _bad_result([0.0, 1.0], result.temperatures)
+    with pytest.raises(ValueError, match="lengths must match"):
+        plot_cell_temperature_history(bad, cell_indices=[0])
+
+
+def test_history_rejects_non_finite_temperatures(result):
+    temps = result.temperatures.copy()
+    temps[0, 0] = np.nan
+    bad = _bad_result(result.times, temps)
+    with pytest.raises(ValueError, match="finite"):
+        plot_cell_temperature_history(bad, cell_indices=[0])
+
+
+def test_history_rejects_duplicate_and_non_integer_indices(result):
+    with pytest.raises(ValueError, match="duplicate"):
+        plot_cell_temperature_history(result, cell_indices=[0, 0])
+    with pytest.raises(TypeError):
+        plot_cell_temperature_history(result, cell_indices=[0.5])
+
+
+def test_history_rejects_mismatched_labels(result):
+    with pytest.raises(ValueError, match="labels must match"):
+        plot_cell_temperature_history(result, cell_indices=[0, 1], labels=["only"])
+
+
+def test_profiles_reject_non_finite_coordinates(result):
+    with pytest.raises(ValueError, match="finite"):
+        plot_temperature_profiles(
+            result, coordinates=np.array([0.25, np.nan, 0.75]), steps=[0]
+        )
+
+
+def test_contours_reject_bad_step_selection(result):
+    mesh = CartesianMesh(bounds=((0.0, 1.0), (0.0, 1.0)), cells=(3, 2))
+    field = _bad_result(
+        result.times, np.full((3, 3, 2), 350.0)
+    )
+    with pytest.raises(ValueError, match="At least one"):
+        plot_temperature_contours(mesh, field, steps=[])
+    with pytest.raises(IndexError, match="out of range"):
+        plot_temperature_contours(mesh, field, steps=[99])
+    with pytest.raises(ValueError, match="unique"):
+        plot_temperature_contours(mesh, field, steps=[0, 0])
+
+
+def test_contours_reject_bad_levels_and_limits(result):
+    mesh = CartesianMesh(bounds=((0.0, 1.0), (0.0, 1.0)), cells=(3, 2))
+    field = _bad_result(result.times, np.full((3, 3, 2), 350.0))
+    with pytest.raises(ValueError, match="levels"):
+        plot_temperature_contours(mesh, field, steps=[0], levels=1)
+    with pytest.raises(ValueError, match="vmin must be less than vmax"):
+        plot_temperature_contours(mesh, field, steps=[0], vmin=400.0, vmax=300.0)
+
+
+def test_slices_reject_bad_step_and_2d_mesh(result):
+    mesh2d = CartesianMesh(bounds=((0.0, 1.0), (0.0, 1.0)), cells=(3, 2))
+    field = _bad_result(result.times, np.full((3, 3, 2, 2), 350.0))
+    with pytest.raises(TypeError, match="step must be an integer"):
+        plot_temperature_slices(
+            CartesianMesh(bounds=((0.0, 1.0),) * 3, cells=(3, 2, 2)),
+            field,
+            step="last",
+        )
+    with pytest.raises(ValueError, match="3D"):
+        plot_temperature_slices(mesh2d, field, step=0)

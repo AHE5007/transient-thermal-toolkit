@@ -41,7 +41,7 @@ def plate():
 def test_prescribed_temperature_accepts_a_face_field():
     cv = plate()
 
-    field = np.array([300.0, 310.0, 320.0])
+    field = np.array([[300.0, 310.0, 320.0]])
 
     conductances, temperatures, _ = assemble_boundary_inputs(
         cv, 10.0, [PrescribedTemperature(0, "upper", field)]

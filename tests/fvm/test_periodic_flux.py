@@ -32,7 +32,7 @@ def test_cylindrical_periodic_theta_conductance():
 
     conductance = periodic_face_conductance(cv, conductivity=3.0, axis=1)
 
-    assert conductance.shape == (2, 2)
+    assert conductance.shape == (2, 1, 2)
     assert np.all(conductance > 0.0)
 
 
@@ -44,7 +44,7 @@ def test_cylindrical_periodic_heat_rate():
 
     rate = periodic_face_heat_rate(cv, temperature, conductivity=3.0, axis=1)
 
-    assert rate.shape == (2, 2)
+    assert rate.shape == (2, 1, 2)
     assert np.all(rate > 0.0)
 
 
@@ -74,7 +74,7 @@ def test_spherical_periodic_phi_conductance():
 
     conductance = periodic_face_conductance(cv, conductivity=5.0, axis=2)
 
-    assert conductance.shape == (2, 2)
+    assert conductance.shape == (2, 2, 1)
     assert np.all(conductance > 0.0)
 
 

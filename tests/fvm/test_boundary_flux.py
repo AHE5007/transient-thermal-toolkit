@@ -64,7 +64,8 @@ def test_radial_boundary_conductance(mesh_type):
 
     r_face = mesh.face_coordinates[0][0]
     r_center = (mesh.face_coordinates[0][0] + mesh.face_coordinates[0][1]) / 2
-    area = cv.face_areas[0][0]
+    lower_face = cv.boundary_face_slices(0, "lower")[1]
+    area = cv.face_areas[0][lower_face]
 
     if mesh_type is CylindricalMesh:
         expected = 5.0 * area / (r_face * abs(np.log(r_face / r_center)))

@@ -1,16 +1,41 @@
+# Citation metadata for the Transient Thermal Analysis Toolkit.
+#
+# This file is read by GitHub ("Cite this repository") and by Zenodo
+# when a release is archived.  Once the Zenodo DOI has been minted
+# (see README.md, "How to cite"), add:
+#
+# identifiers:
+#   - type: doi
+#     value: 10.5281/zenodo.xxxxxxx
+#   - type: url
+#     value: https://doi.org/10.5281/zenodo.xxxxxxx
+#
 cff-version: 1.2.0
-message: "If you use this software, please cite it using these metadata."
-title: "Transient Thermal Analysis Toolkit"
-version: 0.3.2
+title: Transient Thermal Analysis Toolkit (tat)
+message: >-
+  If you use this software in a publication, please cite it using
+  the metadata in this file.
+authors:
+  - family-names: Ekrami
+    given-names: Amir H.
+    email: github.a.h.ekrami@gmail.com
+version: 0.3.3
 date-released: 2026-12-25
 license: MIT
+repository-code: https://github.com/AHE5007/transient-thermal-toolkit
+url: https://github.com/AHE5007/transient-thermal-toolkit
+abstract: >-
+  A Python finite-volume solver for transient heat conduction on
+  structured Cartesian, axisymmetric, cylindrical and spherical
+  meshes, with a theta time scheme, sparse direct and Krylov
+  linear solvers, curated conduction boundary conditions
+  (including convection, radiation and contact resistance),
+  Rannacher startup smoothing, adaptive time stepping and
+  grid-convergence utilities.
 keywords:
   - heat conduction
-  - finite volume
   - transient thermal analysis
-  - verification
-authors:
-  - family-names: "Ekrami"
-    given-names: "Amir H."
-    email: "github.a.h.ekrami@gmail.com"
-
+  - finite volume method
+  - theta scheme
+  - grid convergence index
+  - Python

@@ -158,6 +158,68 @@ class HeatFlux:
         )
 
 
+def _solve_radiation_face(conduction, adjacent, ambient, epsilon_sigma, area):
+    """Solve ``Gc (T_cell - T_face) = eps sigma A (T_face^4 - T_inf^4)``.
+
+    ``conduction`` is the face conductance [W/K] between the adjacent cell
+    and the boundary face, ``adjacent`` the adjacent-cell temperature and
+    ``ambient`` the radiative-environment temperature.  Vectorised Newton
+    iteration starting from the adjacent-cell temperature; the residual is
+    a heat rate [W] on both sides.
+    """
+    face_temperature = np.array(adjacent, dtype=float, copy=True)
+    coefficient = epsilon_sigma * area
+
+    for _ in range(60):
+        residual = conduction * (adjacent - face_temperature) - coefficient * (
+            face_temperature**4 - ambient**4
+        )
+        derivative = -conduction - 4.0 * coefficient * face_temperature**3
+        step = np.divide(
+            residual,
+            derivative,
+            out=np.zeros_like(residual),
+            where=derivative != 0.0,
+        )
+        face_temperature = face_temperature - step
+        if np.max(np.abs(step)) <= 1e-13 * max(
+            1.0, float(np.max(np.abs(face_temperature)))
+        ):
+            break
+
+    if not np.all(np.isfinite(face_temperature)):
+        raise RuntimeError(
+            "The radiation surface balance did not converge to a "
+            "finite temperature."
+        )
+
+    return face_temperature
+
+
+def radiation_face_temperature(cv, condition, conductivity, adjacent, time=None):
+    """True boundary-face temperature of a :class:`Radiation` condition.
+
+    Solves the local conduction-radiation balance at every face of the
+    condition for the given adjacent-cell temperatures.  Used by the
+    nonlinear drivers to differentiate the radiative flux.
+    """
+    shape = _boundary_shape(cv, condition.axis, condition.side)
+    area = cv.face_areas[condition.axis][
+        cv.boundary_face_slices(condition.axis, condition.side)[1]
+    ]
+    emissivity = _as_field(condition.emissivity, shape, "emissivity", time)
+    ambient = _as_field(
+        condition.ambient_temperature, shape, "Ambient temperature", time
+    )
+    adjacent = _as_field(adjacent, shape, "surface temperature")
+    conduction = boundary_face_conductance(
+        cv, conductivity, condition.axis, condition.side
+    )
+    return _solve_radiation_face(
+        conduction, adjacent, ambient, emissivity * condition.sigma, area
+    )
+
+
 class Radiation:
     """Linearised radiation boundary: q = eps sigma (T_inf^4 - T_face^4) inward.
 
@@ -172,7 +234,7 @@ class Radiation:
     pass from the nonlinear outer iteration).  ``conductances`` first
     solves the local surface balance
 
-        G_c (T_cell - T_face) = eps sigma (T_face^4 - T_inf^4)
+        G_c (T_cell - T_face) = eps sigma A (T_face^4 - T_inf^4)
 
     for the true face temperature ``T_face`` (a few vectorised Newton
     iterations) and evaluates ``h_rad`` there, so the linearised flux is
@@ -222,31 +284,13 @@ class Radiation:
         # for the true face temperature T_face, starting from the supplied
         # cell-centre temperature.  This is what makes the linearised flux
         # exact at convergence of the nonlinear outer iteration.
-        face_temperature = np.array(adjacent, dtype=float, copy=True)
-        epsilon_sigma = emissivity * self.sigma
-
-        for _ in range(60):
-            residual = conduction * (adjacent - face_temperature) - (
-                epsilon_sigma * (face_temperature**4 - ambient**4)
-            )
-            derivative = -conduction - 4.0 * epsilon_sigma * face_temperature**3
-            step = np.divide(
-                residual,
-                derivative,
-                out=np.zeros_like(residual),
-                where=derivative != 0.0,
-            )
-            face_temperature = face_temperature - step
-            if np.max(np.abs(step)) <= 1e-13 * max(
-                1.0, float(np.max(np.abs(face_temperature)))
-            ):
-                break
-
-        if not np.all(np.isfinite(face_temperature)):
-            raise RuntimeError(
-                "The radiation surface balance did not converge to a "
-                "finite temperature."
-            )
+        face_temperature = _solve_radiation_face(
+            conduction,
+            adjacent,
+            ambient,
+            emissivity * self.sigma,
+            area,
+        )
 
         radiative = (
             emissivity
@@ -346,6 +390,18 @@ def assemble_boundary_inputs(
 
         if isinstance(condition, Insulated):
             continue
+
+        # A face of zero area (the axis of a solid body, a pole) cannot carry
+        # any condition: the conductance there is identically zero.  Accepting
+        # the condition would silently ignore it, so reject it loudly instead.
+        side = condition.side
+        face_group = cv.face_areas[axis][cv.boundary_face_slices(axis, side)[1]]
+        if bool(np.all(face_group == 0.0)):
+            raise ValueError(
+                f"{type(condition).__name__} prescribes data on a face of zero "
+                f"area (axis {axis}, side '{side}'): no such face carries "
+                "heat flow. Use Insulated on this side."
+            )
 
         if _supports(condition, "flux_field"):
             inward_heat_fluxes[key] = condition.flux_field(cv, time)

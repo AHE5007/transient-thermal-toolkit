@@ -1231,8 +1231,8 @@ def test_iterative_step_driver_assembles_the_operator_once(monkeypatch):
         initial_temperature=np.full(cv.shape, 300.0),
         n_steps=10,
         internal_conductances=internal_conductances(cv, 15.0),
-        boundary_conductances={(0, "lower"): np.full(8, 240.0)},
-        boundary_temperatures={(0, "lower"): np.full(8, 400.0)},
+        boundary_conductances={(0, "lower"): np.full((1, 8), 240.0)},
+        boundary_temperatures={(0, "lower"): np.full((1, 8), 400.0)},
         linear_solver="cg",
         solver_options={"rtol": 1e-12, "maxiter": 500},
     )
@@ -1255,8 +1255,8 @@ def test_iterative_step_driver_matches_per_step_solves_exactly(theta):
     )
     inputs = dict(
         internal_conductances=internal_conductances(cv, 15.0),
-        boundary_conductances={(0, "lower"): np.full(6, 240.0)},
-        boundary_temperatures={(0, "lower"): np.full(6, 400.0)},
+        boundary_conductances={(0, "lower"): np.full((1, 6), 240.0)},
+        boundary_temperatures={(0, "lower"): np.full((1, 6), 400.0)},
     )
     options = dict(theta=theta, linear_solver="cg",
                    solver_options={"rtol": 1e-13, "maxiter": 500})

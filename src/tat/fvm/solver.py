@@ -16,7 +16,11 @@ from tat.fvm.assembly import (
     assemble_transient_conduction_system,
     cell_transient_coefficient,
 )
-from tat.solvers import solve_iterative, solve_sparse_direct
+from tat.solvers import (
+    resolve_preconditioner,
+    solve_iterative,
+    solve_sparse_direct,
+)
 from tat.solvers.linear import default_permc_spec
 
 _ITERATIVE_METHODS = frozenset({"cg", "gmres", "bicgstab", "minres"})
@@ -155,8 +159,9 @@ def solve_transient_conduction(
             raise ValueError(
                 "Condition estimation is currently available only for the direct solver."
             )
+        options, preconditioner = resolve_preconditioner(solver_options, matrix)
         linear_result = solve_iterative(
-            matrix, rhs, method=solver_name, **solver_options,
+            matrix, rhs, method=solver_name, M=preconditioner, **options,
         )
         converged = linear_result.converged
         iterations = linear_result.iterations
@@ -572,9 +577,10 @@ def _solve_iterative_steps(
     The inputs describe a constant operator, exactly as in the direct
     driver, so the conduction matrix, the storage diagonal and the
     theta-scheme system matrix are assembled once before the loop and only
-    the right-hand side is rebuilt each step.  A user-supplied
-    preconditioner in ``solver_options`` is therefore also built once and
-    reused by every Krylov solve.
+    the right-hand side is rebuilt each step.  A preconditioner supplied
+    through ``solver_options`` (an explicit ``M`` operator or a
+    ``"preconditioner"`` name such as ``"amg"``, ``"ilu"`` or ``"jacobi"``)
+    is therefore also built once and reused by every Krylov solve.
     """
     if isinstance(theta, bool) or not isinstance(theta, Real):
         raise TypeError("theta must be a real number.")
@@ -605,6 +611,11 @@ def _solve_iterative_steps(
         theta * conduction + diags(storage_flat, format="csr")
     ).tocsr()
 
+    # A preconditioner named in solver_options ('amg', 'ilu', 'jacobi') is
+    # built once here from the constant matrix and reused by every solve;
+    # an explicit 'M' operator passes through unchanged.
+    solver_options, preconditioner = resolve_preconditioner(solver_options, matrix)
+
     buffer_steps, snapshot_index = _snapshot_layout(n_steps, snapshot_steps)
 
     temperatures, residual_norms, relative_residuals, iterations, converged = (
@@ -631,7 +642,7 @@ def _solve_iterative_steps(
         rhs = rhs + source
 
         linear = solve_iterative(
-            matrix, rhs, method=solver_name, **solver_options,
+            matrix, rhs, method=solver_name, M=preconditioner, **solver_options,
         )
 
         current = linear.solution.reshape(cv.shape)

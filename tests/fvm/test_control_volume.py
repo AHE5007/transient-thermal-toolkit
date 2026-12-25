@@ -36,10 +36,13 @@ def test_boundary_face_slices():
     lower_cell, lower_face = cv.boundary_face_slices(0, "lower")
     upper_cell, upper_face = cv.boundary_face_slices(0, "upper")
 
-    assert lower_cell == (0,)
-    assert lower_face == (0,)
-    assert upper_cell == (-1,)
-    assert upper_face == (-1,)
+    # Kept-axis group layout: every face group keeps its own dimension as a
+    # length-1 slice, so selected cells and faces match the shape of the
+    # mesh with 1 on the axis.
+    assert lower_cell == (slice(None, 1),)
+    assert lower_face == (slice(None, 1),)
+    assert upper_cell == (slice(-1, None),)
+    assert upper_face == (slice(-1, None),)
 
 
 def test_periodic_face_slices():
@@ -55,10 +58,10 @@ def test_periodic_face_slices():
 
     last_cell, first_cell, lower_face, upper_face = cv.periodic_face_slices(1)
 
-    assert last_cell[1] == -1
-    assert first_cell[1] == 0
-    assert lower_face[1] == 0
-    assert upper_face[1] == -1
+    assert last_cell[1] == slice(-1, None)
+    assert first_cell[1] == slice(None, 1)
+    assert lower_face[1] == slice(None, 1)
+    assert upper_face[1] == slice(-1, None)
 
 
 def test_nonperiodic_axis_rejected():

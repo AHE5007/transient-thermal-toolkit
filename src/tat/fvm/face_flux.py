@@ -316,6 +316,125 @@ def periodic_face_conductance(cv, conductivity, axis):
     return conductance
 
 
+def _ratio_or_zero(numerator, denominator):
+    """Elementwise ``numerator / denominator``, zero where denominator is 0."""
+    shape = np.broadcast_shapes(np.shape(numerator), np.shape(denominator))
+    return np.divide(
+        numerator,
+        denominator,
+        out=np.zeros(shape, dtype=float),
+        where=np.asarray(denominator, dtype=float) > 0.0,
+    )
+
+
+def internal_face_resistance_coefficients(cv, axis):
+    """Geometry coefficients of an internal face's two resistance halves.
+
+    Returns ``(a_p, a_n)``, shaped like the internal faces of ``axis``, such
+    that the face resistance is ``a_p / k_p + a_n / k_n`` (plus any contact
+    resistance), following the same radial/non-radial split as
+    :func:`internal_face_conductance`.  The coefficients depend only on the
+    mesh, which is what differentiating the conductance with respect to the
+    adjacent cell temperatures requires.
+    """
+    p, n, face = cv.internal_face_slices(axis)
+    area = cv.face_areas[axis][face]
+
+    if axis == 0 and isinstance(
+        cv.mesh, (CylindricalMesh, SphericalMesh, AxisymmetricMesh)
+    ):
+        r_faces = cv.face_coordinates[0][1:-1]
+        r_centers = cv.mesh.cell_centers[0]
+        r_p = r_centers[:-1]
+        r_n = r_centers[1:]
+
+        radial_shape = (-1,) + (1,) * (cv.ndim - 1)
+        r_faces = r_faces.reshape(radial_shape)
+        r_p = r_p.reshape(radial_shape)
+        r_n = r_n.reshape(radial_shape)
+
+        if isinstance(cv.mesh, SphericalMesh):
+            numerator_p = r_faces**2 * (1.0 / r_p - 1.0 / r_faces)
+            numerator_n = r_faces**2 * (1.0 / r_faces - 1.0 / r_n)
+        else:
+            numerator_p = r_faces * np.log(r_faces / r_p)
+            numerator_n = r_faces * np.log(r_n / r_faces)
+
+        return (
+            _ratio_or_zero(numerator_p, area),
+            _ratio_or_zero(numerator_n, area),
+        )
+
+    distance = cv.face_distances[axis][face]
+    face_coordinates = cv.face_coordinates[axis]
+    cell_centers = cv.mesh.cell_centers[axis]
+    broadcast_shape = [1] * cv.ndim
+    broadcast_shape[axis] = -1
+
+    xi_f = face_coordinates[1:-1].reshape(broadcast_shape)
+    xi_p = cell_centers[:-1].reshape(broadcast_shape)
+    xi_n = cell_centers[1:].reshape(broadcast_shape)
+
+    span = xi_n - xi_p
+    d_pf = distance * (xi_f - xi_p) / span
+    d_fn = distance * (xi_n - xi_f) / span
+
+    return _ratio_or_zero(d_pf, area), _ratio_or_zero(d_fn, area)
+
+
+def boundary_face_resistance_coefficient(cv, axis, side):
+    """Geometry coefficient of a boundary face's resistance half.
+
+    Returns ``a_b`` such that the resistance between the boundary face and
+    its adjacent cell is ``a_b / k_cell``, following the same
+    radial/non-radial split as :func:`boundary_face_conductance`; zero where
+    the face carries no area or sits on the axis of a solid body.
+    """
+    cell, face = cv.boundary_face_slices(axis, side)
+    area = cv.face_areas[axis][face]
+
+    if axis == 0 and isinstance(
+        cv.mesh, (CylindricalMesh, SphericalMesh, AxisymmetricMesh)
+    ):
+        r_faces = cv.face_coordinates[0]
+        r_face = r_faces[0] if side == "lower" else r_faces[-1]
+        r_centers = cv.mesh.cell_centers[0]
+        r_center = r_centers[0] if side == "lower" else r_centers[-1]
+
+        if r_face == 0.0:
+            return np.zeros_like(area, dtype=float)
+
+        if isinstance(cv.mesh, SphericalMesh):
+            numerator = r_face**2 * abs(1.0 / r_center - 1.0 / r_face)
+        else:
+            numerator = r_face * abs(np.log(r_face / r_center))
+
+        return _ratio_or_zero(numerator, area)
+
+    distance = cv.face_distances[axis][face]
+    return _ratio_or_zero(distance, area)
+
+
+def periodic_face_resistance_coefficients(cv, axis):
+    """Geometry coefficients of a periodic seam's two resistance halves.
+
+    Returns ``(a_last, a_first)`` such that the seam resistance is
+    ``a_last / k_last + a_first / k_first``, following
+    :func:`periodic_face_conductance`.
+    """
+    last_cell, first_cell, lower_face, upper_face = cv.periodic_face_slices(axis)
+
+    area_lower = cv.face_areas[axis][lower_face]
+    area_upper = cv.face_areas[axis][upper_face]
+    distance_lower = cv.face_distances[axis][lower_face]
+    distance_upper = cv.face_distances[axis][upper_face]
+
+    return (
+        _ratio_or_zero(distance_upper, area_upper),
+        _ratio_or_zero(distance_lower, area_lower),
+    )
+
+
 def periodic_face_heat_rate(cv, temperature, conductivity, axis):
     """Return heat rate positive from the last cell to the first cell."""
     temperature = _validate_cell_field(temperature, cv.shape, "Temperature")
@@ -327,6 +446,21 @@ def periodic_face_heat_rate(cv, temperature, conductivity, axis):
     conductance = periodic_face_conductance(cv, conductivity, axis)
 
     return conductance * (temperature[last_cell] - temperature[first_cell])
+
+
+def _as_face_group(values, expected_shape, name):
+    """Broadcast ``values`` to a face-group shape, or reject a bad shape.
+
+    A 0-d value means the same value on every face of the group and is
+    broadcast to ``expected_shape``; any other shape must match exactly, so a
+    value can never be attached to the wrong face of a group.
+    """
+    values = np.asarray(values, dtype=float)
+    if values.ndim == 0 and np.isfinite(values):
+        values = np.broadcast_to(values, expected_shape)
+    if values.shape != expected_shape:
+        raise ValueError(f"{name} must have shape {expected_shape}.")
+    return values
 
 
 def cell_heat_balance(
@@ -359,13 +493,7 @@ def cell_heat_balance(
         for axis, rates in internal_heat_rates.items():
             p, n, face = cv.internal_face_slices(axis)
             expected_shape = cv.face_areas[axis][face].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Internal heat rates for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            rates = _as_face_group(rates, expected_shape, f"Internal heat rates for axis {axis}")
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Internal heat rates must be finite.")
 
@@ -376,13 +504,9 @@ def cell_heat_balance(
         for (axis, side), rates in boundary_heat_rates.items():
             cell, face = cv.boundary_face_slices(axis, side)
             expected_shape = cv.face_areas[axis][face].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Boundary heat rates for axis {axis}, side "
-                    f"{side} must have shape {expected_shape}."
-                )
+            rates = _as_face_group(
+                rates, expected_shape, f"Boundary heat rates for axis {axis}, side {side}"
+            )
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Boundary heat rates must be finite.")
 
@@ -393,13 +517,9 @@ def cell_heat_balance(
             last, first, lower, upper = cv.periodic_face_slices(axis)
 
             expected_shape = cv.face_areas[axis][lower].shape
-            rates = np.asarray(rates, dtype=float)
-
-            if rates.shape != expected_shape:
-                raise ValueError(
-                    f"Periodic heat rates for axis {axis} "
-                    f"must have shape {expected_shape}."
-                )
+            rates = _as_face_group(
+                rates, expected_shape, f"Periodic heat rates for axis {axis}"
+            )
             if not np.all(np.isfinite(rates)):
                 raise ValueError("Periodic heat rates must be finite.")
 

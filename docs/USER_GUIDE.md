@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.2 · Python ≥ 3.10 · MIT licence
+Version 0.3.3 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -120,6 +120,92 @@ small exceptions are listed below). Measured numbers are in
 
 ---
 
+### 0.3 What changed in the face-group fix
+
+The face-group layout convention in the finite-volume core was made
+unambiguous; computed conductance **values are unchanged** (every formula
+is identical to before), but any code that read or wrote a boundary face
+group now sees the layout the mesh already stores its geometry in.
+
+- Every boundary, periodic and internal face group has the layout of the
+  mesh with the group's own axis kept as a **length-1** slice (internal
+  groups: `n − 1` on their axis).  `ControlVolume.boundary_face_slices`
+  and `periodic_face_slices` return slices of that form instead of
+  dropping the axis, and `face_areas`, `face_distances`, conductance and
+  heat-rate arrays all agree.  Code that assumed the old slices dropped
+  the axis must index with `slice(None, 1)`/`slice(-1, None)` on the face
+  axis and add the length-1 dimension when shaping arrays.
+- Boundary-condition fields (`temperature`, `h`, `inward_heat_flux`,
+  `emissivity`, `ambient_temperature`) may be a **0-d scalar**, which is
+  broadcast to the group shape, or an array of exactly the group shape —
+  there is no other accepted shape and anything else raises `ValueError`.
+  Previously a value could silently match a wrong layout and attach to
+  the wrong cell.
+- **Boundary conditions on a face of zero area are now rejected loudly.**
+  A prescribed temperature, flux, convection or radiation condition on a
+  face of zero area (the axis of a solid body, a pole cap) was previously
+  accepted and silently had no effect, because no heat can flow through a
+  zero-area face.  It now raises `ValueError` with the axis and side named;
+  `Insulated` on such a face remains valid and is the way to state it.
+- `cell_heat_balance` accumulates boundary and periodic rates with
+  explicit broadcasting, so a rate value can no longer be dropped on a
+  mesh with a single-cell transverse axis.
+- `boundary_face_heat_rate` on a 1-D mesh returns a length-1 array, and
+  the conductances a boundary condition returns can be fed straight back
+  into `tat.fvm.assembly`.
+
+Existing solutions that used the documented scalars, or the previously
+documented exact-shape per-face arrays, are unaffected in value; the
+layout change affects the exact shape arguments and the slicing helpers.
+
+---
+
+### 0.4 What changed in 0.3.3
+
+The journal-readiness programme: nonlinear-solver capability,
+verification depth, and documentation honesty.  No public API was
+removed; nonlinear solves change default path (below).
+
+- **Picard-primed Newton** with the analytic flux Jacobian is now the
+  default nonlinear solver (`nonlinear_solver="auto"`): a few Picard
+  sweeps prime the iterate, Newton finishes quadratically.
+  `nonlinear_solver="picard"` restores the previous fixed-point path;
+  an explicit `"newton"` raises where the Jacobian is unavailable
+  (duck-typed `conductances` conditions, CG/MINRES).  `cp(T)` is
+  supported through the enthalpy storage form; only `density` must
+  stay temperature-independent.  The radiation boundary now solves
+  its surface balance at the face temperature, so the converged
+  fixed point satisfies the exact Stefan-Boltzmann balance.
+- **`advance()` gained Rannacher startup smoothing**
+  (`rannacher_steps=`): backward-Euler substeps over the first
+  interval damp Crank-Nicolson ringing from incompatible initial
+  data.
+- **PyAMG preconditioning** (`tat[amg]` extra,
+  `linear_solver="cg"` with `solver_options={"preconditioner":
+  "amg"}`) with mesh-independent iteration counts in 3-D, plus a
+  bundled scalability benchmark; constructed NAFEMS-type 3-D
+  steady/transient cases join T3/T4.
+- **Verification breadth**: a manufactured-solutions suite across
+  2-D/3-D Cartesian, graded, axisymmetric, cylindrical and
+  spherical geometries (VERIFICATION.md §6.10), an experimental
+  validation against published mortar-sphere cooling data (§6.4),
+  and an analysis of the adaptive BE-CN indicator showing it is a
+  heuristic controller - conservative for Crank-Nicolson at
+  resolved steps, not an error bound (§6.9).
+- **Studies**: a three-grid GCI study on NAFEMS T4 (§6.7) and an
+  electronics cold-plate application case with energy-balance
+  closure and sensitivities (§6.8).
+- **Performance**: matrix assembly reuses cached CSR sparsity
+  patterns per control volume (roughly 5x faster assembly;
+  bit-identical matrices), and the internal `models.py` drivers were
+  split into `drivers`/`nonlinear`/`adaptive` behind the same
+  facade.
+- **Documentation**: §20 rewritten as an audited limitations list;
+  new `docs/COMPARISON.md` (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL)
+  and `docs/PUBLICATION.md` (venue paths).
+
+---
+
 ## 1. Installation
 
 ### 1.1 Runtime dependencies
@@ -150,7 +236,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 485 tests
+uv run pytest -q                       # 660 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -186,7 +272,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.2
+print(tat.__version__)                     # 0.3.3
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -203,7 +289,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.2` followed by a temperature range that has relaxed
+Expected output: `0.3.3` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 
@@ -684,6 +770,13 @@ Every *value* argument — `temperature`, `h`, `ambient_temperature`,
 array**, or a **callable `f(t)`** (in which case it requires a driver that
 evaluates time: `advance`, `advance_adaptive`, or an explicit `time=`).
 
+A face-shaped array has the **face-group layout**: the shape of the mesh
+with the group's own axis kept as a length-1 slice
+(`cv.face_areas[axis][cv.boundary_face_slices(axis, side)[1]].shape`).
+A **0-d scalar is broadcast** across the whole group; any other shape is
+rejected.  A condition prescribed on a face of zero area (the axis of a
+solid body, a pole cap) is rejected — use `Insulated` there instead.
+
 `side` is `"lower"` or `"upper"`. An axis side may carry only one condition;
 a duplicated `(axis, side)` is rejected.
 
@@ -811,7 +904,7 @@ no library modification. The methods are:
 
 | Method | Return | Used when |
 |---|---|---|
-| `conductances(cv, conductivity, time=None)` | dict `{(axis, side): array}` | the BC contributes a conductance |
+| `conductances(cv, conductivity, time=None)` | array over the condition's own face | the BC contributes a conductance |
 | `temperature_field(cv, time=None)` | array (scalar/face) | the BC contributes a temperature |
 | `flux_field(cv, time=None)` | array (scalar/face) | the BC contributes a flux |
 
@@ -827,19 +920,41 @@ class BigConductanceDirichlet:
         self._temperature = temperature
 
     def conductances(self, cv, conductivity, time=None):
-        from tat.fvm.face_flux import boundary_face_conductance
         # use a fixed, very large conductance instead of the conduction path
-        return {(self.axis, self.side): np.full(
-            cv.face_areas[self.axis][cv.boundary_face_slices(self.axis, self.side)[1]].shape,
-            self.PRESCRIBED,
-        )}
+        face = cv.boundary_face_slices(self.axis, self.side)[1]
+        return np.full(cv.face_areas[self.axis][face].shape, self.PRESCRIBED)
 
     def temperature_field(self, cv, time=None):
         return self._temperature
+
+
+duck_cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(5,)))
+duck_problem = ConductionProblem(
+    duck_cv,
+    conductivity=100.0, density=1000.0, specific_heat=500.0,
+    boundary_conditions=[
+        BigConductanceDirichlet(0, "lower", 400.0),
+        PrescribedTemperature(0, "upper", 300.0),
+    ],
+)
+duck_temperature = duck_problem.solve_steady()
+print(duck_temperature[0])  # ~400 K at the prescribed face
 ```
 
 In practice you would only reach for this when the built-in classes do not
 have the right physics; for everything in the table above they do.
+
+Two protocol points matter for nonlinear problems (§9). A condition whose
+conductance depends on the (unknown) surface temperature should set
+``needs_surface_temperature = True``; the condition is then re-evaluated
+inside the nonlinear iteration (with ``surface_temperature=`` passed to
+``conductances``). And because a duck-typed ``conductances`` method can
+depend on temperature in a way the library cannot differentiate, such a
+condition rules out the analytic Newton Jacobian: ``nonlinear_solver=
+"auto"`` uses Picard iteration for the whole problem, and an explicit
+``nonlinear_solver="newton"`` raises `ValueError`. A ``flux_field``-only
+condition carries no temperature dependence and keeps the Jacobian
+available.
 
 ---
 
@@ -872,7 +987,8 @@ options when the problem is nonlinear.
 **Order of accuracy:** backward Euler is first order, Crank-Nicolson second
 order in *time* and gamma-oscillation-free only when the step is small
 relative to the boundary change. A step-function boundary temperature is
-better resolved with backward Euler or many small CN steps; a smooth ramp is
+better resolved with backward Euler, many small CN steps, or Crank-Nicolson
+with Rannacher startup smoothing (`rannacher_steps`, §8.3); a smooth ramp is
 the CN sweet spot.
 
 ### 8.2 `theta` and stability
@@ -928,6 +1044,19 @@ Properties of `advance`:
   (backward Euler) they enter at `t = times[k+1]`, the end of the interval;
   the operator and source of the old level are carried over from the
   previous step, so each step needs exactly one new assembly.
+- `rannacher_steps=N` (with `theta < 1`) covers the **first interval with
+  `N` backward-Euler substeps** and the rest with the requested theta scheme
+  (Rannacher startup smoothing). Crank-Nicolson damps the stiffest modes
+  only weakly — their amplification factor tends to −1 — so a sudden
+  boundary change from a step initial field rings for many steps (on a
+  uniform grid the Heisler sphere at Bi → ∞ undershoots the ambient
+  temperature by tens of kelvin without it; see
+  `examples/heisler_sphere_cooling.py`). Two backward-Euler half-steps
+  (`rannacher_steps=2`) damp those modes while keeping the scheme
+  second-order overall. The returned series is sampled at `times` only,
+  and the diagnostics of the first interval are aggregated onto its single
+  step. `rannacher_steps` with `theta=1` is rejected: backward Euler needs
+  no smoothing.
 - The LU factor is reused as long as the *operator* is unchanged — a
   time-dependent ambient temperature or heat flux keeps the same factor, and
   a time-dependent Dirichlet value does too. Only a changing conductance set
@@ -988,8 +1117,15 @@ print(result.error_estimates[:5])
 
 How it works: for each trial step it solves **both** a backward-Euler and a
 Crank-Nicolson linearisation of the same step. Their difference
-`|T_cn − T_be|` is an O(dt²) local-error estimate. The step is accepted when
-that estimate is below `atol + rtol · max(|T_cn|, |T_be|)` **in every cell**;
+`|T_cn − T_be|` estimates the O(dt²) local error of backward Euler (the
+Crank-Nicolson error is one order higher, so the difference is conservative
+for the accepted solution at resolved step sizes). It is a **heuristic
+controller, not a rigorous local-error bound** — see
+`examples/adaptive_estimator_study.py` and VERIFICATION.md §6.9 for the
+comparison against step-doubling and embedded Runge–Kutta estimates and
+the observed `rtol` → global-error tracking (global error decreases in
+proportion to `rtol`). The step is accepted when the indicator is below
+`atol + rtol · max(|T_cn|, |T_be|)` **in every cell**;
 the accepted solution is the Crank-Nicolson one. The next step is scaled by
 `safety · err^(−1/2)` (clamped to `dt_min`/`dt_max`). A rejected step is
 counted and the step size is halved and retried. When the estimate passes,
@@ -1143,29 +1279,45 @@ them.
 
 ---
 
-## 9. Nonlinear problems: `k(T)` and radiation
+## 9. Nonlinear problems: `k(T)`, `cp(T)` and radiation
 
 ### 9.1 What turns a problem nonlinear
 
-`ConductionProblem._needs_picard()` is true when either
+`ConductionProblem._needs_nonlinear()` is true when any of the following
+holds:
 
-1. `conductivity` is a `CallableProperty` / `TabulatedProperty`, or
-2. any boundary condition is a `Radiation`.
+1. `conductivity` is temperature-dependent — an object with ``evaluate``
+   (`CallableProperty`, `TabulatedProperty`, or a custom property object);
+2. `specific_heat` is temperature-dependent (same forms) — handled
+   through the enthalpy storage form ``rho (H(T_new) - H(T_old)) / dt``;
+3. any boundary condition declares ``needs_surface_temperature``
+   (`Radiation` does, as can a duck-typed condition, §7.7).
 
-Either triggers a Picard (fixed-point) outer iteration; all four drivers
-(`solve`, `advance`, `advance_adaptive`, `solve_steady`) run it. There is no
-Newton Jacobian in this version.
+In all four drivers (`solve`, `advance`, `advance_adaptive`,
+`solve_steady`) an outer nonlinear iteration then runs per step or solve.
+`density` must be a scalar or a cell-centred array: a
+temperature-dependent density is rejected by the transient drivers with
+`TypeError`, because with ``rho(T)`` the enthalpy product ``rho(T) H(T)``
+would depend on the arbitrary enthalpy reference (`docs/theory.md §8`).
+A temperature-dependent `specific_heat`, by contrast, is supported
+through the enthalpy form.
 
-### 9.2 How the Picard loop works
+### 9.2 Picard-primed Newton (default) and Picard
 
-Per outer iteration `m`:
+``nonlinear_solver="auto"`` (the default) runs **Picard-primed Newton**:
+a few Picard sweeps first bring the iterate into Newton's basin, then
+Newton iterations with the analytic flux Jacobian - differentiating the
+face conductances through ``k(T)`` and the radiation surface balance -
+converge quadratically. ``nonlinear_solver="picard"`` forces the plain
+Picard fixed-point iteration of §9.3. The resolution rules are:
 
-1. Evaluate `k` at `T^(m)` (cell field).
-2. Reassemble the conductances, including the linearised radiation
-   conductance at `T_s^(m)`.
-3. Solve the linear system for `T^(m+1)`.
-4. Stop when `max |T^(m+1) − T^(m)| ≤ picard_tolerance`
-   (default `1e-8`), or raise after `picard_max_iterations` (default `100`).
+- ``"auto"`` falls back to Picard when the analytic Jacobian is
+  unavailable — a duck-typed boundary condition with a ``conductances``
+  method (§7.7) — or when the linear solver assumes a symmetric operator
+  (`linear_solver="cg"` / `"minres"`): the Newton Jacobian of a ``k(T)``
+  problem is non-symmetric.
+- An explicit ``nonlinear_solver="newton"`` that cannot be honoured
+  raises `ValueError` instead of silently degrading.
 
 ```python
 problem = ConductionProblem(
@@ -1187,9 +1339,23 @@ T_nonlinear = problem.solve_steady(
 For `solve`, `advance`, `advance_adaptive` the same two options are accepted
 (the latter two as keyword arguments in the signature; both are validated:
 `picard_tolerance > 0`, `picard_max_iterations ≥ 1`). Non-convergence raises
-`RuntimeError` naming the last change in kelvin, not a silent wrong answer.
+`RuntimeError` naming the last change in kelvin, not a silent wrong answer -
+with a hint to raise the iteration budget, shrink the step, or use
+`nonlinear_solver="picard"`, whichever applies.
 
-### 9.3 `Tall`-step advice
+### 9.3 How the Picard sweeps work, and step-size advice
+
+Per Picard sweep `m`:
+
+1. Evaluate `k` at `T^(m)` (cell field).
+2. Reassemble the conductances, including the linearised radiation
+   conductance at `T_s^(m)`.
+3. Solve the linear system for `T^(m+1)`.
+4. Stop when `max |T^(m+1) − T^(m)| ≤ picard_tolerance`
+   (default `1e-8`), or raise after `picard_max_iterations` (default `100`).
+
+Under ``"auto"`` the sweeps stop as soon as the iterate is primed and
+Newton takes over (§9.2); under ``"picard"`` they run to the tolerance.
 
 - Picard converges linearly; the stronger the `k(T)` dependence and the larger
   the temperature swing per step, the more sweeps. If you see
@@ -1197,7 +1363,15 @@ For `solve`, `advance`, `advance_adaptive` the same two options are accepted
   shrinks with the step.
 - `k(T)` is evaluated at the *cell field*, so a spatially varying `k` is
   natural.
-- `density` and `specific_heat` may not vary with T (no enthalpy form, §20).
+- `specific_heat(T)` is supported through the enthalpy form; only
+  `density` must stay temperature-independent (§9.1).
+- `TabulatedProperty` *clamps* values outside its table to the nearest
+  end point (with zero derivative there), so a transient overshoot does
+  not fail — but extend the table to cover the temperatures you expect
+  rather than relying on the clamp for accuracy.
+- `CallableProperty` without an analytic ``derivative=`` is
+  differentiated by central finite differences for the Newton Jacobian;
+  supply the derivative for strongly nonlinear ``k(T)``.
 
 ### 9.4 Worked radiation balance
 
@@ -1404,6 +1578,19 @@ counts and solutions):
 - CG+Jacobi barely helps CG on these problems (the conduction matrix is
   already well conditioned per cell; the missing ingredient is the global
   low-frequency mode).
+- In 3-D the picture flips: beyond ~20^3 cells the direct factorisation's
+  fill-in dominates everything, and CG+AMG (optional `tat[amg]` extra,
+  `solver_options={"preconditioner": "amg"}`) is the scalable choice - its
+  iteration count stays at ~4-6 per step from 12^3 to 40^3 cells while
+  unpreconditioned CG grows from 20 to 65. See
+  `examples/benchmark_iterative_scalability_3d.py` and VERIFICATION.md §6.6.
+
+Matrix assembly reuses a cached CSR sparsity pattern per control volume:
+the mesh fixes which entries can be nonzero, so repeated assemblies -
+every Picard/Newton sweep and time step - fill values into the existing
+pattern instead of rebuilding index arrays and converting COO to CSR.
+On a 48^3-cell problem this makes steady assembly roughly 5x faster than
+the former per-call COO-to-CSR path, with identical matrices.
 
 ### 11.4 SuperLU ordering: `permc_spec`
 
@@ -1481,6 +1668,9 @@ Helper signatures:
   from the last cell to the first.
 - `cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None,
   periodic_heat_rates=None)` → ndarray of shape `cv.shape`.
+  Each rate argument is a **0-d scalar** (broadcast across the group) or
+  an array of exactly the group shape — internal groups carry `n − 1` on
+  their axis, boundary and periodic groups carry `1`.
 
 ---
 
@@ -1546,6 +1736,14 @@ on the analytic solution for even `nx`, so the difference between grids is
 pure cell-centre offset and converges at first order; a face-flux or
 interior-gradient probe converges at two. The convergence tables in §16 use
 the maximum error of the field, which is second order.
+
+A complete worked study is bundled as `examples/gci_study_nafems_t4.py`:
+the NAFEMS T4 plate on four grids (30×60 to 240×480, r = 2) with the
+surface-temperature quantity of interest analysed through
+`grid_convergence_index`. Both triples are in the asymptotic range
+(p = 1.99, asymptotic ratio 0.9997-0.9999, GCI_fine = 0.0026 % on the
+finest triple) and extrapolate to 18.2538 degC against the published
+18.25 degC. See VERIFICATION.md §6.7 for the tables.
 
 ---
 
@@ -1661,7 +1859,10 @@ plt.close(fig)
 ```
 
 `step` is an index into `result3d.times`; at least one of the three slice
-indices selects the slice plane(s) to draw.
+indices selects the slice plane(s) to draw.  Slice planes are the 3-D
+visualization offered: there is no volumetric or isosurface rendering
+(the visualization extra is matplotlib-only), so draw slices at several
+indices for a fuller picture of a 3-D field.
 
 All `*_2d`/contour/slice functions raise a clear `ValueError` when the mesh
 dimensionality does not match the plotting function.
@@ -1751,7 +1952,7 @@ Everything in `VERIFICATION.md` is reproducible:
 
 ```bash
 PYTHONPATH=src python tests/verification/verification_report.py
-MPLBACKEND=Agg PYTHONPATH=src python examples/benchmark_plate_2d.py
+MPLBACKEND=Agg PYTHONPATH=src python examples/validation_plate_2d.py
 ```
 
 ### 16.1 Spatial order
@@ -1811,7 +2012,7 @@ Both direct-solver orderings give the same result.
 
 ### 16.4 The 2-D plate reference
 
-`examples/benchmark_plate_2d.py` compares a 40×40 backward-Euler plate solve
+`examples/validation_plate_2d.py` compares a 40×40 backward-Euler plate solve
 with a double Fourier series at t = 900 s: **max absolute error 2.43e-2 K**
 (MAE 9.87e-3 K). This is the regression guard for the solver.
 
@@ -1838,7 +2039,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 485 passed
+python -m pytest -q          # 660 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -1865,6 +2066,16 @@ All expose the `StructuredMesh` interface in §5.
 `face_areas`, `face_distances`, `face_coordinates`, `periodic_axes`,
 `degenerate_faces`, `internal_face_slices(axis)`,
 `boundary_face_slices(axis, side)`, `periodic_face_slices(axis)`.
+
+`face_areas` and `face_distances` are stored so that the faces normal to
+axis `a` have `cells[a] + 1` entries along `a` (`cells[a] - 1` for internal
+faces), and every face group — internal, boundary or periodic — is
+indexed with slices that keep `a` as a length-1 slice (`slice(None, 1)` or
+`slice(-1, None)` for boundary/periodic groups, `slice(1, N)`/`slice(0, N-1)`
+for internal faces).  This is the same layout `face_areas[axis][face]`,
+the conductance functions of `tat.fvm.face_flux` and every
+boundary-condition field use, so a value can never be attached to the
+wrong cell of a mesh with a single-cell transverse axis.
 
 ### 17.3 Boundary conditions — `tat.boundary_conditions`
 
@@ -1905,7 +2116,8 @@ ConductionProblem(cv, conductivity, density, specific_heat,
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver="direct",
          solver_options=None, permc_spec=None, picard_tolerance=1e-8,
-         picard_max_iterations=100, check_residuals=False)
+         picard_max_iterations=100, check_residuals=False,
+         rannacher_steps=0)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,
@@ -2134,6 +2346,8 @@ See §12 — the `examples/diagnostics.py` script is the canonical form.
 | `initial_temperature must match the control-volume shape` | array of wrong shape | use `np.full(cv.shape, T0)` or a scalar |
 | `times must be strictly increasing` | duplicated or decreasing times | sort / de-duplicate the array |
 | `store_steps` snapshot error | a sequence that omits 0 or `n_steps` | include both endpoints |
+| `A boundary condition is already set for (axis, side)` | two conditions on the same face | keep one condition per face |
+| `A temperature-dependent density is not supported …` | `density` passed as `CallableProperty` to a transient driver | pass a scalar or cell array; use `specific_heat` (enthalpy form) for temperature-dependent storage |
 
 Note on pure-Neumann steady problems: a domain whose only conditions are
 `HeatFlux`/`Insulated` has a singular steady matrix (the temperature is
@@ -2157,9 +2371,11 @@ Supported:
 - Dirichlet, Robin (convection and linearised radiation), Neumann,
   insulated; time-dependent scalar/array values;
 - backward Euler, Crank-Nicolson, forward Euler; adaptive stepping;
-- temperature-dependent `k(T)` via Picard; `density` and `specific_heat`
-  constant over a run;
-- sparse direct (SuperLU) and Krylov (CG/MINRES/GMRES/BiCGSTAB) solvers;
+- temperature-dependent `k(T)` and `cp(T)` (enthalpy form) via
+  Picard-primed Newton (Picard fallback, §9.2); `density` a scalar or
+  cell array, constant over a run;
+- sparse direct (SuperLU) and Krylov (CG/MINRES/GMRES/BiCGSTAB) solvers,
+  with Jacobi/ILU and optional PyAMG (`tat[amg]`) preconditioning;
 - grid-convergence analysis (`tat.gci`) and visualisation helpers.
 
 Explicitly out of scope (documented in `VERIFICATION.md §7` and
@@ -2172,14 +2388,33 @@ Explicitly out of scope (documented in `VERIFICATION.md §7` and
 - multi-domain coupling and view-factor / enclosure radiation;
 - MPI / GPU parallelism (process-level parallelism works for independent
   cases);
-- a Newton Jacobian for the nonlinear problem (Picard only);
-- temperature-dependent heat capacity;
-- a manufactured-solution test for spatially varying sources.
+- a manufactured-solution test for spatially varying sources;
+- temperature-dependent density: the transient drivers raise `TypeError`
+  for a property-object density (a scalar or cell array is fine);
+- temperature-dependent heat *sources*: callable generation is
+  `q(cv, t)` — there is no temperature argument;
+- time-dependent data in `solve()` / `solve_steady()`: callable boundary
+  values or coefficients, and callable heat-generation sources, raise
+  `ValueError`/`TypeError` — use `advance()` / `advance_adaptive()`,
+  which carry a time level at which to evaluate them;
+- Newton iteration where its Jacobian is unavailable or inapplicable:
+  duck-typed `conductances` boundary conditions, and the
+  symmetric-only `cg`/`minres` linear solvers, fall back to Picard
+  under `"auto"`; an explicit `nonlinear_solver="newton"` raises
+  instead (§9.2);
+- extrapolation of material tables: `TabulatedProperty` clamps outside
+  its temperature range by design (§6.3).
+
+Units are SI throughout, with no conversion layer: in particular the
+`Radiation` balance is in absolute temperature (kelvin), so do not feed
+it Celsius-scale fields.
 
 3-D cost is a direct-solver fill-in limit: 40³ cells needs about 1.2 GB and
 ~75 s to factorise with SuperLU (the default 3-D ordering roughly halves that
-against COLAMD). An AMG-preconditioned Krylov path is the standard next step
-and is named as such in the README.
+against COLAMD). An AMG-preconditioned Krylov path is available with the
+optional PyAMG extra (`tat[amg]`): `linear_solver="cg"` with
+`solver_options={"preconditioner": "amg"}` keeps iteration counts
+mesh-independent in 3-D (VERIFICATION.md §6.6).
 
 ---
 
@@ -2188,19 +2423,22 @@ and is named as such in the README.
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 485 tests, ~33 s
+python -m pytest -q                      # 660 tests, ~160 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
 PYTHONPATH=src python tests/verification/verification_report.py
-MPLBACKEND=Agg PYTHONPATH=src python examples/benchmark_plate_2d.py
+MPLBACKEND=Agg PYTHONPATH=src python examples/validation_plate_2d.py
 ```
 
 Layout:
 
 ```
 src/tat/
-  models.py                 ConductionProblem + drivers
+  models.py                 ConductionProblem facade (re-exports below)
+  drivers.py                solve/advance/solve_steady + assembly builders
+  nonlinear.py              Picard-primed Newton, Jacobian, cp(T) enthalpy
+  adaptive.py               advance_adaptive (BE-CN heuristic controller)
   boundary_conditions.py    BC objects + assemble_boundary_inputs
   properties.py             constants, tables, callables, Material
   gci.py                    Richardson / GCI
@@ -2228,8 +2466,9 @@ CHANGELOG.md                0.2.0 → 0.3.0 history
 3. New BC → `boundary_conditions.py`, implement `conductances` /
    `temperature_field` / `flux_field`, add a test in
    `tests/test_boundary_conditions.py`.
-4. New driver option → `models.py` forwarding + `fvm/solver.py` + a test in
-   the matching `tests/test_*.py`.
+4. New driver option → the matching driver module (`drivers.py` /
+   `nonlinear.py` / `adaptive.py`, re-exported through `models.py`) +
+   `fvm/solver.py` + a test in the matching `tests/test_*.py`.
 5. Update `VERIFICATION.md` if accuracy claims change and `CHANGELOG.md`
    always.
 

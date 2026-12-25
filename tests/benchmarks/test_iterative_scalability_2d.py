@@ -1,10 +1,7 @@
 import numpy as np
 import pytest
 
-from examples.benchmark_iterative_scalability_2d import (
-    calculate_error_metrics,
-    solver_configurations,
-)
+from tat.benchmarks import calculate_error_metrics, solver_configurations
 
 
 def test_error_metrics_for_exact_solution():
@@ -54,6 +51,7 @@ def test_solver_configuration_names():
         "cg",
         "cg_jacobi",
         "gmres_ilu",
+        "cg_amg",
     ]
 
 
@@ -117,3 +115,31 @@ def test_unpreconditioned_cg_configuration():
     assert config["preconditioner_factory"] is None
     assert config["options"]["rtol"] == pytest.approx(1e-8)
     assert config["options"]["atol"] == pytest.approx(0.0)
+
+
+def test_cg_amg_configuration():
+    from tat.solvers.iterative import make_amg_preconditioner
+
+    configs = solver_configurations()
+
+    config = next(
+        config for config in configs
+        if config["name"] == "cg_amg"
+    )
+
+    assert config["linear_solver"] == "cg"
+    assert config["preconditioner"] == "amg"
+    assert config["preconditioner_factory"] is make_amg_preconditioner
+    assert config["options"]["rtol"] == pytest.approx(1e-8)
+    assert config["options"]["atol"] == pytest.approx(0.0)
+
+
+def test_environment_report_names_the_stack():
+    from tat.benchmarks import environment_report
+
+    report = environment_report()
+
+    assert "Python" in report
+    assert "NumPy" in report
+    assert "SciPy" in report
+    assert "PyAMG" in report  # installed version or an explicit absence note

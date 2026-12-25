@@ -19,6 +19,8 @@ visualisation.
   add `--pdf` to also render `docs/USER_GUIDE.pdf` (needs WeasyPrint).
 - `docs/theory.md` — the finite-volume discretisation and the numerical
   method.
+- `docs/COMPARISON.md` — capability comparison with FiPy, OpenFOAM,
+  FEniCSx, MOOSE and COMSOL for transient conduction problems.
 - `VERIFICATION.md` — convergence tables and the NAFEMS benchmarks.
 - `examples/README.md` — what each example script produces.
 
@@ -107,7 +109,7 @@ problem = ConductionProblem(
         Radiation(0, "upper", 0.8, 300.0),
     ],
 )
-steady = problem.solve_steady()                    # Picard fixed point
+steady = problem.solve_steady()                    # nonlinear solve (Newton by default)
 result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 adaptive = problem.advance_adaptive(20.0, 300.0, rtol=1e-3)
 ```
@@ -130,8 +132,8 @@ coefficients change from step to step.
 - Theta scheme: backward Euler (default), Crank-Nicolson and forward Euler.
   The multi-step driver factorises the matrix once and reuses the factors.
 - Sparse direct solver (SuperLU) with an optional condition-number estimate,
-  and SciPy CG, MINRES, GMRES and BiCGSTAB wrappers with Jacobi and ILU
-  preconditioners.
+  and SciPy CG, MINRES, GMRES and BiCGSTAB wrappers with Jacobi, ILU and
+  (optional PyAMG, `tat[amg]`) AMG preconditioners.
 - Boundary condition objects (Dirichlet, convection, flux, insulated and a
   linearised radiation surface ``eps sigma (T_inf^4 - T_s^4)``); boundary
   values may be scalars, face arrays, or callables ``f(t)``.  Material
@@ -140,11 +142,16 @@ coefficients change from step to step.
   and variable step sizes, reusing the LU factor while the operator is
   unchanged; `ConductionProblem.solve_steady()` for the steady problem;
   `ConductionProblem.advance_adaptive(t_end, ...)` for automatic time-step
-  control from a backward-Euler / Crank-Nicolson error estimate.  All four
-  drivers run the Picard loop for a temperature-dependent `k(T)` and a
-  `Radiation` boundary.
-- Temperature-dependent conductivity ``k(T)`` (and, together with it, the
-  radiation boundary) is solved by Picard fixed-point iteration:
+  control from a backward-Euler / Crank-Nicolson heuristic indicator
+  (conservative for Crank-Nicolson at resolved steps, not a strict bound;
+  analysed in VERIFICATION.md §6.9).  All four
+  drivers run a nonlinear iteration (Picard-primed Newton by default) for
+  temperature-dependent `k(T)`/`cp(T)` and a `Radiation` boundary.
+- Temperature-dependent conductivity ``k(T)`` and specific heat ``cp(T)``
+  (the latter through the enthalpy storage form ``rho (H_new - H_old)/dt``)
+  and the radiation boundary are solved by a nonlinear iteration:
+  Picard-primed Newton with the analytic Jacobian by default, Picard
+  fixed-point with ``nonlinear_solver="picard"``;
   ``picard_tolerance`` and ``picard_max_iterations`` control the outer loop.
 - Long runs can keep only selected snapshots: ``store_steps=`` (an integer or
   a list of step indices) avoids storing the full history array, and
@@ -153,7 +160,9 @@ coefficients change from step to step.
   solve is exact by construction.
 - Grid-convergence analysis: ``tat.gci`` provides Richardson extrapolation
   and the three-grid Grid Convergence Index (`observed_order`,
-  `grid_convergence_index`).
+  `grid_convergence_index`), exercised end-to-end on NAFEMS T4 in
+  `examples/gci_study_nafems_t4.py` (VERIFICATION.md §6.7: p ≈ 2,
+  asymptotic ratio ≈ 1, extrapolated 18.2538 °C vs published 18.25 °C).
 - Direct-solver fill-in in 3-D: the SuperLU ordering defaults to
   `MMD_AT_PLUS_A` for a 3-D mesh (roughly half the fill-in of the default
   COLAMD) and can be set explicitly with ``permc_spec=``.
@@ -180,8 +189,62 @@ reports two published **NAFEMS** benchmarks (T3 transient 1D, T4 steady 2D
 with convection) — see
 `tests/verification/test_external_benchmarks.py`: the toolkit reproduces the
 NAFEMS reference values (36.6 degC and 18.25 degC) within 0.12 % and 0.05 %
-at moderate meshes. `docs/theory.md` describes the discretisation, and
+at moderate meshes. A manufactured-solutions suite
+(`tests/verification/test_manufactured_solutions.py`) additionally verifies
+second-order spatial and temporal accuracy with spatially varying sources,
+temperature-dependent conductivity, convection and radiation on uniform,
+graded and curved meshes, and on a 3-D Cartesian cube (VERIFICATION.md
+§6.10). An experimental validation case
+(`examples/mortar_sphere_validation.py`, VERIFICATION.md §6.4) reproduces
+the published cooling curves of two mortar spheres to within
+0.10/0.47 degC RMSE. An application case study
+(`examples/electronics_cold_plate.py`, VERIFICATION.md §6.8) applies the
+toolkit to a liquid-cooled power-electronics cold plate with literature
+data, a three-grid GCI mesh study, global energy-balance closure at
+solver precision, and k/h (±%) sensitivity. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
+
+## Publication plans
+
+Venue assessment (IJHMT path vs. the software journals), mapped
+against the current verification assets: see
+[`docs/PUBLICATION.md`](docs/PUBLICATION.md).
+
+## How to cite
+
+If you use the toolkit in your research, please cite the archived
+software release. Metadata live in the repository-root `CITATION.cff`
+(rendered by GitHub as a "Cite this repository" button once merged to
+the default branch); the intended form is:
+
+> Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
+> (Version 0.3.3) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+
+```bibtex
+@software{ekrami2026tat,
+  author    = {Ekrami, Amir H.},
+  title     = {{Transient Thermal Analysis Toolkit (tat)}},
+  version   = {0.3.3},
+  year      = {2026},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
+  url       = {https://github.com/AHE5007/transient-thermal-toolkit}
+}
+```
+
+### Archiving releases on Zenodo (maintainers)
+
+1. Create a free account at [zenodo.org](https://zenodo.org) and sign
+   in with GitHub.
+2. In Zenodo, open the **GitHub** page (user menu) and switch on the
+   webhook for `AHE5007/transient-thermal-toolkit`. Release metadata
+   are taken from `.zenodo.json` in the repository root.
+3. Publish a GitHub release (tag, e.g. `v0.3.3`): Zenodo archives the
+   source automatically and mints a version DOI for that release plus
+   an all-versions concept DOI.
+4. Paste the concept DOI into the `identifiers` field of
+   `CITATION.cff` (template included as a comment) and into the
+   citation block above, then commit.
 
 ## Performance notes
 
@@ -192,8 +255,11 @@ over separate `ConductionProblem` objects (threads do not help; processes
 do). 3-D cost is a direct-solver fill-in limit, not a Python limit: a 40^3
 mesh needs about 1.2 GB and 75 s to factorise with SuperLU. The default
 ordering for a 3-D mesh is `MMD_AT_PLUS_A`, which roughly halves that fill
-relative to COLAMD; an AMG-preconditioned Krylov path is the standard next
-step.
+relative to COLAMD. For large 3-D systems an AMG-preconditioned Krylov path
+is available via the optional PyAMG extra (`pip install tat[amg]`, then
+`linear_solver="cg"`, `solver_options={"preconditioner": "amg"}`): its
+iteration count is essentially mesh-independent (see
+`examples/benchmark_iterative_scalability_3d.py` and VERIFICATION.md §6.6).
 
 ## Scope
 
@@ -202,6 +268,19 @@ validated safety-critical engineering design tool. Validate material data,
 boundary conditions, mesh convergence and results independently for each
 application.
 
+Headline limitations (full list: USER_GUIDE §20, `docs/theory.md` §8):
+
+- structured tensor-product meshes only (Cartesian, axisymmetric,
+  cylindrical, spherical) — no unstructured meshes;
+- conduction only: no phase change, moving boundaries, advection,
+  anisotropic conductivity tensors, multi-domain coupling or
+  view-factor/enclosure radiation;
+- constant density (temperature-dependent `k(T)` and `cp(T)` supported;
+  the transient drivers reject a temperature-dependent density);
+- the analytic Newton Jacobian covers the built-in boundary conditions —
+  custom `conductances` conditions fall back to Picard iteration;
+- SI units throughout, radiation in absolute temperature (kelvin).
+
 ## Running with uv
 
 [uv](https://docs.astral.sh/uv/) manages the environment from `uv.lock`.
@@ -209,7 +288,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 485 tests
+uv run pytest -q                    # 660 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

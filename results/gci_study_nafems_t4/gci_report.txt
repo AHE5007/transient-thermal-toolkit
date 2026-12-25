@@ -1,0 +1,57 @@
+NAFEMS T4 three-grid GCI study (tat.gci)
+================================================================
+
+Plate: 0.6 m x 1.0 m, k = 52.0 W/(m K)
+Bottom 100.0 K; left insulated; top/right h = 750.0 W/(m^2 K) to 0.0 K
+QoI: surface temperature at (0.6 m, 0.2 m)
+Published reference: 18.25 K
+
+Grid results
+----------------------------------------------------------------
+
+Grid: 30 x 60 (1,800 cells)
+  dx = 0.02 m, dy = 0.016666666666666666 m
+  QoI = 18.277950536547124 K
+  Error vs published = 0.02795053654712376 K
+  Elapsed = 0.007251910000377393 s
+  Status: success 
+
+Grid: 60 x 120 (7,200 cells)
+  dx = 0.01 m, dy = 0.008333333333333333 m
+  QoI = 18.259848967596763 K
+  Error vs published = 0.009848967596763458 K
+  Elapsed = 0.023817052000140393 s
+  Status: success 
+
+Grid: 120 x 240 (28,800 cells)
+  dx = 0.005 m, dy = 0.004166666666666667 m
+  QoI = 18.255282260662895 K
+  Error vs published = 0.005282260662895055 K
+  Elapsed = 0.11817278600028658 s
+  Status: success 
+
+Grid: 240 x 480 (115,200 cells)
+  dx = 0.0025 m, dy = 0.0020833333333333333 m
+  QoI = 18.254138129619818 K
+  Error vs published = 0.004138129619818187 K
+  Elapsed = 0.7459630929997729 s
+  Status: success 
+
+GCI triples (safety factor 1.25, Celik et al. 2008)
+----------------------------------------------------------------
+
+Triple coarse-medium-fine nx = 30-60-120
+  Refinement ratios: r21 = 2.0, r32 = 2.0
+  Observed order p = 1.9869
+  Extrapolated value = 18.253741 K (error vs published +0.003741 K)
+  GCI_fine = 0.0106 %
+  GCI_medium = 0.0418 %
+  Asymptotic ratio = 0.9997
+
+Triple coarse-medium-fine nx = 60-120-240
+  Refinement ratios: r21 = 2.0, r32 = 2.0
+  Observed order p = 1.9969
+  Extrapolated value = 18.253756 K (error vs published +0.003756 K)
+  GCI_fine = 0.0026 %
+  GCI_medium = 0.0105 %
+  Asymptotic ratio = 0.9999
