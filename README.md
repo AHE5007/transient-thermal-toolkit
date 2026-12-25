@@ -204,6 +204,12 @@ data, a three-grid GCI mesh study, global energy-balance closure at
 solver precision, and k/h (±%) sensitivity. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
+## Publication plans
+
+Venue assessment (IJHMT path vs. the software journals), mapped
+against the current verification assets: see
+[`docs/PUBLICATION.md`](docs/PUBLICATION.md).
+
 ## How to cite
 
 If you use the toolkit in your research, please cite the archived
