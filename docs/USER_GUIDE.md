@@ -919,7 +919,8 @@ options when the problem is nonlinear.
 **Order of accuracy:** backward Euler is first order, Crank-Nicolson second
 order in *time* and gamma-oscillation-free only when the step is small
 relative to the boundary change. A step-function boundary temperature is
-better resolved with backward Euler or many small CN steps; a smooth ramp is
+better resolved with backward Euler, many small CN steps, or Crank-Nicolson
+with Rannacher startup smoothing (`rannacher_steps`, §8.3); a smooth ramp is
 the CN sweet spot.
 
 ### 8.2 `theta` and stability
@@ -975,6 +976,19 @@ Properties of `advance`:
   (backward Euler) they enter at `t = times[k+1]`, the end of the interval;
   the operator and source of the old level are carried over from the
   previous step, so each step needs exactly one new assembly.
+- `rannacher_steps=N` (with `theta < 1`) covers the **first interval with
+  `N` backward-Euler substeps** and the rest with the requested theta scheme
+  (Rannacher startup smoothing). Crank-Nicolson damps the stiffest modes
+  only weakly — their amplification factor tends to −1 — so a sudden
+  boundary change from a step initial field rings for many steps (on a
+  uniform grid the Heisler sphere at Bi → ∞ undershoots the ambient
+  temperature by tens of kelvin without it; see
+  `examples/heisler_sphere_cooling.py`). Two backward-Euler half-steps
+  (`rannacher_steps=2`) damp those modes while keeping the scheme
+  second-order overall. The returned series is sampled at `times` only,
+  and the diagnostics of the first interval are aggregated onto its single
+  step. `rannacher_steps` with `theta=1` is rejected: backward Euler needs
+  no smoothing.
 - The LU factor is reused as long as the *operator* is unchanged — a
   time-dependent ambient temperature or heat flux keeps the same factor, and
   a time-dependent Dirichlet value does too. Only a changing conductance set
@@ -1965,7 +1979,8 @@ ConductionProblem(cv, conductivity, density, specific_heat,
 .solve(dt, n_steps, initial_temperature, **options)
 .advance(times, initial_temperature, *, theta=1.0, linear_solver="direct",
          solver_options=None, permc_spec=None, picard_tolerance=1e-8,
-         picard_max_iterations=100, check_residuals=False)
+         picard_max_iterations=100, check_residuals=False,
+         rannacher_steps=0)
 .advance_adaptive(t_end, initial_temperature, *, dt0=None, dt_min=0.0,
                   dt_max=None, rtol=1e-3, atol=1e-6, safety=0.9,
                   max_steps=10000, picard_tolerance=1e-8,
