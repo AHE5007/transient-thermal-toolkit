@@ -227,7 +227,7 @@ def test_adaptive_picard_factorises_once_per_picard_iteration(monkeypatch):
     # the conductivity exactly once, so splu calls must be one fewer than
     # conductivity evaluations.  (Before the hoist each iteration
     # factorised both systems and this invariant failed by ~2x.)
-    import tat.models as models
+    import tat.adaptive as adaptive_module
     from tat.properties import CallableProperty
 
     cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(8,)))
@@ -242,7 +242,7 @@ def test_adaptive_picard_factorises_once_per_picard_iteration(monkeypatch):
         ],
     )
 
-    factorisations = _counting(monkeypatch, models, "splu")
+    factorisations = _counting(monkeypatch, adaptive_module, "splu")
     evaluations = _counting(
         monkeypatch, ConductionProblem, "_conductivity"
     )

@@ -556,12 +556,12 @@ def test_picard_solve_path_does_not_reenter_the_multi_step_driver(monkeypatch):
     # Every Picard sweep used to re-enter solve_transient_conduction_steps
     # (n_steps=1) with full validation and result allocation; the sweeps now
     # assemble and solve inline.
-    import tat.models as models
+    import tat.drivers as drivers
 
     def refuse(*args, **kwargs):
         raise AssertionError("the multi-step driver must not be re-entered")
 
-    monkeypatch.setattr(models, "solve_transient_conduction_steps", refuse)
+    monkeypatch.setattr(drivers, "solve_transient_conduction_steps", refuse)
 
     result = picard_slab_problem().solve(0.5, 20, 300.0)
 
