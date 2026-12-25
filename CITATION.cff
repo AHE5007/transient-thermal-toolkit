@@ -18,6 +18,7 @@ message: >-
 authors:
   - family-names: Ekrami
     given-names: Amir H.
+    email: github.a.h.ekrami@gmail.com
 version: 0.3.2
 date-released: 2026-12-25
 license: MIT
