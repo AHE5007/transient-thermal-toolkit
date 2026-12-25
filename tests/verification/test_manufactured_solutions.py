@@ -17,6 +17,11 @@ Cases
 -----
 - 2-D Cartesian with a spatially varying source ``q(x, y)`` (steady) and
   ``q(x, y, t)`` (transient).
+- 3-D Cartesian unit cube, source varying in all three directions
+  (steady spatial order; transient spatial order and CN/BE temporal
+  order).  Temporal sequences run at the finest affordable 3-D
+  resolution, so the backward-Euler observed order sits in the
+  pre-asymptotic band (see VERIFICATION.md §6.10).
 - Graded 1-D Cartesian mesh.
 - Axisymmetric (r, z) conduction with ``k(T)`` (steady) and cylindrical
   radial conduction with ``k(T)`` (transient).
@@ -185,6 +190,130 @@ def test_cartesian_2d_transient_mms_backward_euler_temporal_order():
     ]
     assert errors[-1] < 2e-3
     assert 0.85 < observed_order(errors) < 1.15
+
+
+# ------------------------------------------------------------
+# 3-D Cartesian unit cube, source varying in all three directions
+# ------------------------------------------------------------
+
+def _cartesian_3d_shape(mesh):
+    x, y, z = mesh.cell_centers
+    xx, yy, zz = np.meshgrid(x, y, z, indexing="ij")
+    return np.sin(np.pi * xx) * np.sin(np.pi * yy) * np.sin(np.pi * zz)
+
+
+def _cartesian_3d_steady_error(n):
+    conductivity, reference, amplitude = 10.0, 300.0, 25.0
+    mesh = CartesianMesh(bounds=((0.0, 1.0),) * 3, cells=(n, n, n))
+    cv = ControlVolume(mesh)
+    shape = _cartesian_3d_shape(mesh)
+    # -k laplacian(T_m) with T_m = T_ref + A sin(pi x) sin(pi y) sin(pi z):
+    # the 3-D eigenvalue is 3 pi^2.
+    source = conductivity * 3.0 * np.pi**2 * amplitude * shape
+    problem = ConductionProblem(
+        cv,
+        conductivity=conductivity,
+        density=1000.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(axis, side, reference)
+            for axis in range(3)
+            for side in ("lower", "upper")
+        ],
+        volumetric_heat_generation=source,
+    )
+    exact = reference + amplitude * shape
+    return relative_rms_error(problem.solve_steady(), exact, amplitude)
+
+
+def _cartesian_3d_transient_error(
+    n, n_steps, *, theta, omega, final_time, trajectory=False
+):
+    reference, amplitude = 300.0, 25.0
+    mesh = CartesianMesh(bounds=((0.0, 1.0),) * 3, cells=(n, n, n))
+    cv = ControlVolume(mesh)
+    shape = _cartesian_3d_shape(mesh)
+
+    def source(cv_, time):
+        return shape * amplitude * (
+            _dphi(time, omega) + 3.0 * np.pi**2 * _phi(time, omega)
+        )
+
+    problem = ConductionProblem(
+        cv,
+        conductivity=1.0,
+        density=1.0,
+        specific_heat=1.0,
+        boundary_conditions=[
+            PrescribedTemperature(axis, side, reference)
+            for axis in range(3)
+            for side in ("lower", "upper")
+        ],
+        volumetric_heat_generation=source,
+    )
+    times = np.linspace(0.0, final_time, n_steps + 1)
+    initial = reference + amplitude * shape * _phi(0.0, omega)
+    result = problem.advance(times, initial, theta=theta)
+    if trajectory:
+        factors = np.array([_phi(t, omega) for t in times])
+        exact = (
+            reference
+            + amplitude * shape[None, :, :, :] * factors[:, None, None, None]
+        )
+        return relative_rms_error(result.temperatures, exact, amplitude)
+    exact = reference + amplitude * shape * _phi(final_time, omega)
+    return relative_rms_error(result.final_temperature, exact, amplitude)
+
+
+def test_cartesian_3d_steady_mms_spatial_order():
+    errors = [_cartesian_3d_steady_error(n) for n in (6, 12, 24)]
+    assert errors[-1] < 1e-3
+    assert observed_order(errors) > 1.9
+
+
+def test_cartesian_3d_transient_mms_spatial_order():
+    errors = [
+        _cartesian_3d_transient_error(
+            n, 200, theta=0.5, omega=1.5, final_time=2.0
+        )
+        for n in (6, 12, 24)
+    ]
+    assert errors[-1] < 1e-3
+    assert observed_order(errors) > 1.9
+
+
+def test_cartesian_3d_transient_mms_crank_nicolson_temporal_order():
+    # A 28^3 mesh keeps the spatial floor (~4e-4) below the temporal
+    # errors over this step sequence; omega is raised (vs the 2-D case)
+    # so the finest temporal error stays above that floor.
+    errors = [
+        _cartesian_3d_transient_error(
+            28,
+            n_steps,
+            theta=0.5,
+            omega=16.0,
+            final_time=1.5,
+            trajectory=True,
+        )
+        for n_steps in (8, 16, 32, 64)
+    ]
+    assert errors[-1] < 1e-3
+    assert observed_order(errors) > 1.9
+
+
+def test_cartesian_3d_transient_mms_backward_euler_temporal_order():
+    # At 3-D-affordable resolutions the coarsest steps are still
+    # pre-asymptotic for backward Euler (finest interval order ~0.9),
+    # so the mean observed order is asserted in a wider first-order
+    # band than the 2-D case.  See VERIFICATION.md section 6.10.
+    errors = [
+        _cartesian_3d_transient_error(
+            28, n_steps, theta=1.0, omega=16.0, final_time=1.5
+        )
+        for n_steps in (20, 40, 80, 160)
+    ]
+    assert errors[-1] < 5e-3
+    assert 0.8 < observed_order(errors) < 1.15
 
 
 # ------------------------------------------------------------

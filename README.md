@@ -193,7 +193,8 @@ at moderate meshes. A manufactured-solutions suite
 (`tests/verification/test_manufactured_solutions.py`) additionally verifies
 second-order spatial and temporal accuracy with spatially varying sources,
 temperature-dependent conductivity, convection and radiation on uniform,
-graded and curved meshes. An experimental validation case
+graded and curved meshes, and on a 3-D Cartesian cube (VERIFICATION.md
+§6.10). An experimental validation case
 (`examples/mortar_sphere_validation.py`, VERIFICATION.md §6.4) reproduces
 the published cooling curves of two mortar spheres to within
 0.10/0.47 degC RMSE. An application case study
@@ -281,7 +282,7 @@ Headline limitations (full list: USER_GUIDE §20, `docs/theory.md` §8):
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 656 tests passed, 1 skipped
+uv run pytest -q                    # 660 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
