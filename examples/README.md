@@ -10,7 +10,7 @@ The examples use the same interface as the library. If you prefer
 
 ## 2D transient square plate
 
-`benchmark_plate_2d.py` solves transient conduction in a homogeneous square
+`validation_plate_2d.py` solves transient conduction in a homogeneous square
 plate that starts at a uniform temperature and is suddenly subjected to a
 uniform prescribed temperature on all four boundaries. The numerical solution
 uses the toolkit's backward-Euler finite-volume solver. A double Fourier-series
@@ -20,15 +20,15 @@ Run from the repository root:
 
 ```bash
 uv sync --extra visualization
-uv run --extra visualization python examples/benchmark_plate_2d.py
+uv run --extra visualization python examples/validation_plate_2d.py
 ```
 
-The example creates the following under `results/benchmark_plate_2d/`:
+The example creates the following under `results/validation_plate_2d/`:
 
 - `temperature_evolution.png` — six temperature contour snapshots
 - `numerical_analytical_error.png` — FVM/reference/error contour comparison
 - `surface_and_center_history.png` — 3D temperature surface and center history
-- `benchmark_data.npz` — simulation arrays and final analytical comparison
+- `validation_data.npz` — simulation arrays and final analytical comparison
 - `validation_report.txt` — model setup and error metrics
 
 The model, material, mesh, time step, and Fourier-series mode limit are

@@ -2025,7 +2025,7 @@ if __name__ == &quot;__main__&quot;:
 <h2>16. Verification and accuracy</h2>
 <p>Everything in <code>VERIFICATION.md</code> is reproducible:</p>
 <div class="sourceCode" id="cb60"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb60-1"><a href="#cb60-1" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> tests/verification/verification_report.py</span>
-<span id="cb60-2"><a href="#cb60-2" aria-hidden="true" tabindex="-1"></a><span class="va">MPLBACKEND</span><span class="op">=</span>Agg <span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> examples/benchmark_plate_2d.py</span></code></pre></div>
+<span id="cb60-2"><a href="#cb60-2" aria-hidden="true" tabindex="-1"></a><span class="va">MPLBACKEND</span><span class="op">=</span>Agg <span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> examples/validation_plate_2d.py</span></code></pre></div>
 <section id="spatial-order" class="level3">
 <h3>16.1 Spatial order</h3>
 <p>1-D transient slab, square-wave initial condition, both faces at 400 K, θ = 0.5, dt = 0.02 s, T = 20 s, against the Fourier series:</p>
@@ -2185,7 +2185,7 @@ if __name__ == &quot;__main__&quot;:
 </section>
 <section id="the-2-d-plate-reference" class="level3">
 <h3>16.4 The 2-D plate reference</h3>
-<p><code>examples/benchmark_plate_2d.py</code> compares a 40×40 backward-Euler plate solve with a double Fourier series at t = 900 s: <strong>max absolute error 2.43e-2 K</strong> (MAE 9.87e-3 K). This is the regression guard for the solver.</p>
+<p><code>examples/validation_plate_2d.py</code> compares a 40×40 backward-Euler plate solve with a double Fourier series at t = 900 s: <strong>max absolute error 2.43e-2 K</strong> (MAE 9.87e-3 K). This is the regression guard for the solver.</p>
 <p>A companion example, <code>examples/heisler_sphere_cooling.py</code>, reproduces the classical Heisler chart for transient cooling of a solid sphere against the Carslaw &amp; Jaeger series (Biot numbers 0.1 to ∞): errors over the chart range stay below 5e-2 K on an 80-cell radial mesh and joint space/time refinement confirms second order (observed 1.9).</p>
 </section>
 <section id="internal-analytic-checks-test-suite" class="level3">
@@ -2650,7 +2650,7 @@ plot_temperature_slices(mesh, result, step, *, xy_index=None, xz_index=None,
 <span id="cb74-5"><a href="#cb74-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb74-6"><a href="#cb74-6" aria-hidden="true" tabindex="-1"></a><span class="co"># heavier checks, only if you touch the numerics:</span></span>
 <span id="cb74-7"><a href="#cb74-7" aria-hidden="true" tabindex="-1"></a><span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> tests/verification/verification_report.py</span>
-<span id="cb74-8"><a href="#cb74-8" aria-hidden="true" tabindex="-1"></a><span class="va">MPLBACKEND</span><span class="op">=</span>Agg <span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> examples/benchmark_plate_2d.py</span></code></pre></div>
+<span id="cb74-8"><a href="#cb74-8" aria-hidden="true" tabindex="-1"></a><span class="va">MPLBACKEND</span><span class="op">=</span>Agg <span class="va">PYTHONPATH</span><span class="op">=</span>src <span class="ex">python</span> examples/validation_plate_2d.py</span></code></pre></div>
 <p>Layout:</p>
 <pre><code>src/tat/
   models.py                 ConductionProblem facade (re-exports below)
