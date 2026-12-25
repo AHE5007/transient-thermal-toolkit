@@ -238,7 +238,7 @@ report = (
     "\nEnvironment\n-----------\n"
     f"{environment_report()}\n"
 )
-(OUTPUT_DIR / "validation_report.txt").write_text(report, encoding="utf-8")
+(OUTPUT_DIR / "validation_report.txt").write_text(report, encoding="utf-8", newline="\n")
 print(report)
 print(f"Figures and data saved in: {OUTPUT_DIR.resolve()}")
 plt.show()

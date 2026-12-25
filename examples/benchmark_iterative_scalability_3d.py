@@ -650,6 +650,7 @@ def write_report(rows: list[dict]):
             environment_report(),
         ]),
         encoding="utf-8",
+        newline="\n",
     )
 
     print(f"Report written to: {report_path.resolve()}")
