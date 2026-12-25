@@ -2297,7 +2297,10 @@ Layout:
 
 ```
 src/tat/
-  models.py                 ConductionProblem + drivers
+  models.py                 ConductionProblem facade (re-exports below)
+  drivers.py                solve/advance/solve_steady + assembly builders
+  nonlinear.py              Picard-primed Newton, Jacobian, cp(T) enthalpy
+  adaptive.py               advance_adaptive (BE-CN heuristic controller)
   boundary_conditions.py    BC objects + assemble_boundary_inputs
   properties.py             constants, tables, callables, Material
   gci.py                    Richardson / GCI
@@ -2325,8 +2328,9 @@ CHANGELOG.md                0.2.0 → 0.3.0 history
 3. New BC → `boundary_conditions.py`, implement `conductances` /
    `temperature_field` / `flux_field`, add a test in
    `tests/test_boundary_conditions.py`.
-4. New driver option → `models.py` forwarding + `fvm/solver.py` + a test in
-   the matching `tests/test_*.py`.
+4. New driver option → the matching driver module (`drivers.py` /
+   `nonlinear.py` / `adaptive.py`, re-exported through `models.py`) +
+   `fvm/solver.py` + a test in the matching `tests/test_*.py`.
 5. Update `VERIFICATION.md` if accuracy claims change and `CHANGELOG.md`
    always.
 

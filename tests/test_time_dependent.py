@@ -531,9 +531,9 @@ def test_advance_never_reuses_a_stale_factor(monkeypatch):
     advanced = problem.advance(times, initial_temperature=350.0)
 
     # Reference: fresh assembly and factorisation at every step.
+    from tat.boundary_conditions import assemble_boundary_inputs
     from tat.fvm.assembly import assemble_transient_conduction_system
     from tat.fvm.face_flux import internal_face_conductance
-    from tat.models import assemble_boundary_inputs
     from tat.solvers import solve_sparse_direct
 
     temperature = np.full(cv.shape, 350.0)
@@ -561,16 +561,16 @@ def test_advance_reuses_the_factor_across_linspace_step_sizes(monkeypatch):
     # np.linspace time levels carry last-ulp noise in their spacing; that
     # must not defeat the factor cache (it used to refactorise on more than
     # half of the steps).
-    import tat.models as models_module
+    import tat.drivers as drivers_module
 
     calls = []
-    original = models_module.splu
+    original = drivers_module.splu
 
     def counting_splu(*args, **kwargs):
         calls.append(1)
         return original(*args, **kwargs)
 
-    monkeypatch.setattr(models_module, "splu", counting_splu)
+    monkeypatch.setattr(drivers_module, "splu", counting_splu)
 
     cv = slab(nx=20)
     problem = ConductionProblem(
