@@ -1,0 +1,24 @@
+{
+  "title": "Transient Thermal Analysis Toolkit (tat)",
+  "creators": [
+    {
+      "name": "Ekrami, Amir H."
+    }
+  ],
+  "description": "A Python finite-volume solver for transient heat conduction on structured Cartesian, axisymmetric, cylindrical and spherical meshes, with a theta time scheme, sparse direct and Krylov linear solvers, curated conduction boundary conditions (including convection, radiation and contact resistance), Rannacher startup smoothing, adaptive time stepping and grid-convergence utilities. Requires Python >= 3.10, NumPy and SciPy; matplotlib is an optional visualisation extra. Licensed under the MIT License.",
+  "keywords": [
+    "heat conduction",
+    "transient thermal analysis",
+    "finite volume method",
+    "theta scheme",
+    "grid convergence index",
+    "Python"
+  ],
+  "license": {
+    "id": "MIT"
+  },
+  "access_right": "open",
+  "resource_type": {
+    "type": "software"
+  }
+}
