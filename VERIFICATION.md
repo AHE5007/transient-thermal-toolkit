@@ -512,6 +512,34 @@ i.e. ``rtol`` is a dependable *relative* accuracy dial even though
 global error by ~10x.  Against the PDE exact solution the error
 floors at the 80-cell spatial error (~2e-3 K), as it must.
 
+### 6.10 Manufactured solutions on a 3-D Cartesian cube
+
+The MMS suite (`tests/verification/test_manufactured_solutions.py`)
+includes the unit cube with `T_m = 300 + 25 sin(pi x) sin(pi y) sin(pi z)`
+(steady) and the same field modulated by `1 + 0.3 sin(omega t)`
+(transient), sources derived from `-k laplacian(T_m) = q` (3-D
+eigenvalue `3 pi^2`).  Relative RMS errors (normalised by the 25 K
+amplitude):
+
+Steady spatial order (`k = 10`, Dirichlet faces):
+
+| n | 6 | 12 | 24 |
+|---|---|---|---|
+| rel. RMS | 8.19e-3 | 2.03e-3 | 5.05e-4 |
+
+Observed order 2.01.  Transient spatial order (Crank-Nicolson, 200
+steps, omega = 1.5): 8.66e-3, 2.14e-3, 5.34e-4 - order 2.01.
+
+Temporal order on a fixed 28^3 mesh (spatial floor ~4e-4 relative;
+omega = 16 keeps the temporal errors above it).  Crank-Nicolson,
+trajectory error, steps 8/16/32/64: 4.39e-2, 7.88e-3, 1.76e-3,
+5.74e-4 - observed order 2.09.  Backward Euler, final-time error,
+steps 20/40/80/160: 2.38e-2, 1.36e-2, 7.35e-3, 3.93e-3 - observed
+order 0.87 (interval orders 0.81/0.88/0.90): at 3-D-affordable
+resolutions the coarsest backward-Euler steps are still
+pre-asymptotic, which the test asserts as a wider first-order band
+(0.8-1.15) rather than the tighter 2-D criterion.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with

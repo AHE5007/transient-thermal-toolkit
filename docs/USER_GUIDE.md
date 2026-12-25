@@ -190,7 +190,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 656 tests
+uv run pytest -q                       # 660 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -1813,7 +1813,10 @@ plt.close(fig)
 ```
 
 `step` is an index into `result3d.times`; at least one of the three slice
-indices selects the slice plane(s) to draw.
+indices selects the slice plane(s) to draw.  Slice planes are the 3-D
+visualization offered: there is no volumetric or isosurface rendering
+(the visualization extra is matplotlib-only), so draw slices at several
+indices for a fuller picture of a 3-D field.
 
 All `*_2d`/contour/slice functions raise a clear `ValueError` when the mesh
 dimensionality does not match the plotting function.
@@ -1990,7 +1993,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 656 passed
+python -m pytest -q          # 660 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -2374,7 +2377,7 @@ mesh-independent in 3-D (VERIFICATION.md §6.6).
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 656 tests, ~110 s
+python -m pytest -q                      # 660 tests, ~160 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
