@@ -768,11 +768,13 @@ class AxisymmetricMesh(StructuredMesh):
         dz = np.diff(self._z_faces)
 
         # Per-radian volumes and areas (a full 2*pi factor cancels in every
-        # conductance and in the cell balance).
+        # conductance and in the cell balance).  The area of a radial face
+        # is r_f * dz per radian: it must carry the axial cell width, just
+        # like the cell volume does.
         radial_integral = 0.5 * (self._r_faces[1:] ** 2 - self._r_faces[:-1] ** 2)
         self._cell_volumes = radial_integral[:, None] * dz[None, :]
 
-        radial_areas = self._r_faces[:, None] * np.ones((1, nz))
+        radial_areas = self._r_faces[:, None] * dz[None, :]
         axial_areas = np.broadcast_to(radial_integral[:, None], (nr, nz + 1)).copy()
 
         self._face_areas = (radial_areas, axial_areas)

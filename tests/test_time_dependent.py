@@ -308,7 +308,9 @@ def test_axisymmetric_mesh_volume_and_radial_profile():
     r = mesh.cell_centers[0]
     exact = 400.0 - 100.0 * np.log(r / 0.01) / np.log(5.0)
 
-    assert np.max(np.abs(steady[:, 0] - exact)) < 0.1
+    # The radial conductances are coordinate-integrated (logarithmic), so
+    # the steady logarithmic profile is reproduced to machine precision.
+    assert np.max(np.abs(steady[:, 0] - exact)) < 1e-8
 
 
 def test_solve_steady_rejects_time_dependent_boundary_data():
@@ -344,3 +346,58 @@ def test_boundary_condition_on_a_periodic_axis_is_rejected():
 
     # The non-periodic axis is still fine.
     assemble_boundary_inputs(cv, 10.0, [PrescribedTemperature(0, "lower", 400.0)])
+
+
+def test_axisymmetric_radial_face_areas_carry_the_axial_width():
+    from tat.mesh.structured import AxisymmetricMesh
+
+    mesh = AxisymmetricMesh(bounds=((0.01, 0.05), (0.0, 0.4)), cells=(4, 5))
+
+    r_faces = mesh.face_coordinates[0]
+    dz = np.diff(mesh.face_coordinates[1])
+
+    # Per-radian radial face area is r_f * dz, not r_f.
+    np.testing.assert_allclose(mesh.face_areas[0], r_faces[:, None] * dz[None, :])
+
+
+def test_axisymmetric_coupled_rz_problem_converges_at_second_order():
+    # T(r, z) = r^2 - 2 z^2 is harmonic in the (r, z) half-plane.  The
+    # solution has genuine r-z coupling, so it is only reproduced by a
+    # discretisation whose radial and axial terms are correctly scaled.
+    from tat.mesh.structured import AxisymmetricMesh
+
+    errors = []
+
+    for n in (10, 20, 40):
+        mesh = AxisymmetricMesh(bounds=((0.5, 1.5), (0.0, 1.0)), cells=(n, n))
+        cv = ControlVolume(mesh)
+        r = mesh.cell_centers[0][:, None]
+        z = mesh.cell_centers[1][None, :]
+        exact = r**2 - 2.0 * z**2
+
+        problem = ConductionProblem(
+            cv,
+            conductivity=1.0,
+            density=1.0,
+            specific_heat=1.0,
+            boundary_conditions=[
+                PrescribedTemperature(
+                    0, "lower", 0.25 - 2.0 * mesh.cell_centers[1] ** 2
+                ),
+                PrescribedTemperature(
+                    0, "upper", 2.25 - 2.0 * mesh.cell_centers[1] ** 2
+                ),
+                PrescribedTemperature(
+                    1, "lower", mesh.cell_centers[0] ** 2
+                ),
+                PrescribedTemperature(
+                    1, "upper", mesh.cell_centers[0] ** 2 - 2.0
+                ),
+            ],
+        )
+
+        temperature = problem.solve_steady()
+        errors.append(float(np.max(np.abs(temperature - exact))))
+
+    orders = np.log2(np.asarray(errors[:-1]) / np.asarray(errors[1:]))
+    assert np.mean(orders) > 1.9, (errors, orders)

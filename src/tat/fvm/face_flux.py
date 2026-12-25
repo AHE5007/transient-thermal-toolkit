@@ -1,6 +1,6 @@
 import numpy as np
 
-from tat.mesh.structured import CylindricalMesh, SphericalMesh
+from tat.mesh.structured import AxisymmetricMesh, CylindricalMesh, SphericalMesh
 
 
 def _validate_cell_field(values, shape, name, positive=False):
@@ -61,8 +61,9 @@ def internal_face_conductance(cv, conductivity, axis, *, contact_resistance=None
     applies to all faces, an array has the shape of the internal faces.
 
     Radial conduction uses coordinate-integrated resistance for
-    cylindrical and spherical meshes. Other directions use the
-    conventional two-point resistance approximation.
+    cylindrical, axisymmetric and spherical meshes. Other directions use the
+    two-point resistance with the exact face-to-centre distances on each side
+    (equal halves only on a uniformly spaced mesh).
     """
 
     p, n, face = cv.internal_face_slices(axis)
@@ -80,27 +81,30 @@ def internal_face_conductance(cv, conductivity, axis, *, contact_resistance=None
     area = cv.face_areas[axis][face]
 
     # Exact coordinate-integrated resistance in the radial direction.
-    if axis == 0 and isinstance(cv.mesh, (CylindricalMesh, SphericalMesh)):
+    if axis == 0 and isinstance(
+        cv.mesh, (CylindricalMesh, SphericalMesh, AxisymmetricMesh)
+    ):
         r_faces = cv.face_coordinates[0][1:-1]
         r_centers = cv.mesh.cell_centers[0]
 
         r_p = r_centers[:-1]
         r_n = r_centers[1:]
 
-        radial_shape = (-1, 1, 1)
+        radial_shape = (-1,) + (1,) * (cv.ndim - 1)
         r_faces = r_faces.reshape(radial_shape)
         r_p = r_p.reshape(radial_shape)
         r_n = r_n.reshape(radial_shape)
 
-        if isinstance(cv.mesh, CylindricalMesh):
-            # A_f = r_f * delta_theta * delta_z
-            resistance_p = r_faces * np.log(r_faces / r_p) / (k_p * area)
-            resistance_n = r_faces * np.log(r_n / r_faces) / (k_n * area)
-
-        else:
+        if isinstance(cv.mesh, SphericalMesh):
             # A_f = r_f**2 * delta_solid_angle
             resistance_p = r_faces**2 * (1.0 / r_p - 1.0 / r_faces) / (k_p * area)
             resistance_n = r_faces**2 * (1.0 / r_faces - 1.0 / r_n) / (k_n * area)
+
+        else:
+            # A_f = r_f * delta_theta * delta_z (the axisymmetric mesh is
+            # per radian, delta_theta = 1).
+            resistance_p = r_faces * np.log(r_faces / r_p) / (k_p * area)
+            resistance_n = r_faces * np.log(r_n / r_faces) / (k_n * area)
 
         resistance = resistance_p + resistance_n
 
@@ -176,7 +180,9 @@ def boundary_face_conductance(cv, conductivity, axis, side):
     distance = cv.face_distances[axis][face]
 
     # Coordinate-integrated resistance for radial boundaries.
-    if axis == 0 and isinstance(cv.mesh, (CylindricalMesh, SphericalMesh)):
+    if axis == 0 and isinstance(
+        cv.mesh, (CylindricalMesh, SphericalMesh, AxisymmetricMesh)
+    ):
         r_faces = cv.face_coordinates[0]
         r_face = r_faces[0] if side == "lower" else r_faces[-1]
 
@@ -188,10 +194,12 @@ def boundary_face_conductance(cv, conductivity, axis, side):
         if r_face == 0.0:
             return conductance
 
-        if isinstance(cv.mesh, CylindricalMesh):
-            resistance_numerator = r_face * abs(np.log(r_face / r_center))
-        else:
+        if isinstance(cv.mesh, SphericalMesh):
             resistance_numerator = r_face**2 * abs(1.0 / r_center - 1.0 / r_face)
+        else:
+            # Cylindrical and axisymmetric (per radian) share the
+            # logarithmic radial resistance.
+            resistance_numerator = r_face * abs(np.log(r_face / r_center))
 
         np.divide(
             k_p * area,

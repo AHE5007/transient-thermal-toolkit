@@ -440,14 +440,16 @@ print(sphere.shape, sphere.periodic_axes)      # (8,12,16) (False, False, True)
 When the solution does not depend on θ, the problem reduces to a 2-D (r, z)
 field. `AxisymmetricMesh` exposes exactly that, so the solver sees shape
 `(nr, nz)` with r on axis 0 and z on axis 1, and the per-radian geometry is
-integrated analytically.
+integrated analytically. The radial conductances use the same
+coordinate-integrated (logarithmic) resistance as the cylindrical mesh, so a
+radial temperature profile is reproduced exactly on any radial grading.
 
 ```python
 from tat.mesh import AxisymmetricMesh
 
 ax = AxisymmetricMesh(bounds=((0.01, 0.05), (0.0, 0.2)), cells=(20, 10))
 print(ax.shape)                            # (20, 10)
-print(ax.cell_volumes.sum())               # ≈ π (0.05² − 0.01²) × 0.2
+print(ax.cell_volumes.sum())               # per radian: 0.5 (0.05² − 0.01²) × 0.2
 ```
 
 Axisymmetric cases are the cheapest realistic geometry the toolkit has: one

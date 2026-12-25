@@ -22,12 +22,15 @@ resistance between the two cell centres. For an internal face
 
 which in a uniform mesh reduces to k A_f / dx.
 
-In the radial direction of a cylinder or a sphere the resistance is
-integrated analytically between the cell centres, because the area varies
-with r:
+In the radial direction of a cylinder, an axisymmetric (r, z) mesh or a sphere the
+resistance is integrated analytically between the cell centres, because the
+area varies with r:
 
-- cylinder: R = r_f ln(r_f / r_P) / (k A_f)
+- cylinder / axisymmetric: R = r_f ln(r_f / r_P) / (k A_f)
 - sphere:   R = r_f^2 (1 / r_P - 1 / r_f) / (k A_f)
+
+The axisymmetric mesh stores its geometry per radian; the full 2*pi factor
+cancels in every conductance and in the cell balance.
 
 At a boundary face the neighbouring state is either a prescribed
 temperature, in which case the same conductance multiplies (T_b - T_P), or a
