@@ -118,6 +118,41 @@ less than 0.01 °C, so the residuals are measurement/rounding error,
 not discretisation error.
 
 
+## Linear-solver scalability (2D and 3D)
+
+`benchmark_iterative_scalability_2d.py` and
+`benchmark_iterative_scalability_3d.py` time the direct solver against
+CG, CG+Jacobi, GMRES+ILU and CG+AMG (PyAMG, needs the `amg` extra) on
+transient conduction problems, flushing one CSV row set per mesh so
+completed meshes survive an interruption. The 2D script reaches
+400×400 cells; the 3D script reaches 40³. In 2D the direct solver wins
+at small sizes, while in 3D its fill-in makes it the slowest option
+from 24³ up and the AMG iteration count stays flat (4–6 per step)
+while plain CG grows (20–65).
+
+```bash
+uv run --extra visualization python examples/benchmark_iterative_scalability_2d.py
+uv run --extra visualization --extra amg python examples/benchmark_iterative_scalability_3d.py
+```
+
+Results land in `results/benchmark_iterative_scalability_2d/` and
+`results/benchmark_iterative_scalability_3d/` (CSV, report, final
+fields); see VERIFICATION.md §6.6 for the 3D numbers.
+
+## Grid convergence study — NAFEMS T4
+
+`gci_study_nafems_t4.py` solves the NAFEMS T4 plate (published
+reference: 18.25 °C surface temperature at (0.6 m, 0.2 m)) on four
+grids with refinement ratio 2 and analyses the quantity of interest
+with the toolkit's own `tat.gci` module: observed order p ≈ 2,
+asymptotic ratio ≈ 1, GCI_fine = 0.0026 % on the finest triple, and a
+Richardson-extrapolated value of 18.2538 °C. Tables are in
+VERIFICATION.md §6.7.
+
+```bash
+uv run --extra visualization python examples/gci_study_nafems_t4.py
+```
+
 ## Iterative linear solvers
 
 The linear-system layer uses SciPy's sparse iterative solvers; the toolkit
