@@ -28,7 +28,7 @@ SCRIPTS = [
     "solid_3D.py",
     "visualization_1D.py",
     "diagnostics.py",
-    "benchmark_plate_2d.py",
+    "validation_plate_2d.py",
     "heisler_sphere_cooling.py",
 ]
 

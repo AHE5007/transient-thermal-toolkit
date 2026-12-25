@@ -1,10 +1,7 @@
 import numpy as np
 import pytest
 
-from examples.benchmark_iterative_scalability_2d import (
-    calculate_error_metrics,
-    solver_configurations,
-)
+from tat.benchmarks import calculate_error_metrics, solver_configurations
 
 
 def test_error_metrics_for_exact_solution():

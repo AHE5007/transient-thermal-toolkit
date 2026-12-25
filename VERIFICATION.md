@@ -52,7 +52,7 @@ First order for backward Euler, second order for Crank-Nicolson.
   analytical checks, symmetry and conservation of the assembled operator.
 - `tests/fvm/test_solver.py`: energy conservation for internal storage,
   boundary flux, volumetric generation and periodic connections.
-- `examples/benchmark_plate_2d.py`: 2D transient plate against the double
+- `examples/validation_plate_2d.py`: 2D transient plate against the double
   Fourier series. Running it gives a maximum absolute error of 2.4e-2 K at
   40x40 cells and t = 900 s.
 - `examples/heisler_sphere_cooling.py`: transient cooling of a solid sphere

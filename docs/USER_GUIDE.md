@@ -1903,7 +1903,7 @@ Everything in `VERIFICATION.md` is reproducible:
 
 ```bash
 PYTHONPATH=src python tests/verification/verification_report.py
-MPLBACKEND=Agg PYTHONPATH=src python examples/benchmark_plate_2d.py
+MPLBACKEND=Agg PYTHONPATH=src python examples/validation_plate_2d.py
 ```
 
 ### 16.1 Spatial order
@@ -1963,7 +1963,7 @@ Both direct-solver orderings give the same result.
 
 ### 16.4 The 2-D plate reference
 
-`examples/benchmark_plate_2d.py` compares a 40×40 backward-Euler plate solve
+`examples/validation_plate_2d.py` compares a 40×40 backward-Euler plate solve
 with a double Fourier series at t = 900 s: **max absolute error 2.43e-2 K**
 (MAE 9.87e-3 K). This is the regression guard for the solver.
 
@@ -2379,7 +2379,7 @@ ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
 PYTHONPATH=src python tests/verification/verification_report.py
-MPLBACKEND=Agg PYTHONPATH=src python examples/benchmark_plate_2d.py
+MPLBACKEND=Agg PYTHONPATH=src python examples/validation_plate_2d.py
 ```
 
 Layout:
