@@ -19,6 +19,8 @@ visualisation.
   add `--pdf` to also render `docs/USER_GUIDE.pdf` (needs WeasyPrint).
 - `docs/theory.md` — the finite-volume discretisation and the numerical
   method.
+- `docs/COMPARISON.md` — capability comparison with FiPy, OpenFOAM,
+  FEniCSx, MOOSE and COMSOL for transient conduction problems.
 - `VERIFICATION.md` — convergence tables and the NAFEMS benchmarks.
 - `examples/README.md` — what each example script produces.
 
