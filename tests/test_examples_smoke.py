@@ -1,0 +1,54 @@
+"""Smoke tests: every demonstration/benchmark script must run cleanly.
+
+The study-style examples (cold plate, GCI, adaptive estimator,
+scalability, mortar) are exercised through ``tests/verification`` and
+``tests/benchmarks``.  The guided demos and the plate/Heisler
+benchmarks are plain scripts with no importable entry point, so they
+are run as subprocesses and only required to exit cleanly - a broken
+example is the most common way a code release embarrasses itself in
+review, and these tests make that a CI failure instead.
+"""
+
+from __future__ import annotations
+
+import os
+import pathlib
+import subprocess
+import sys
+
+import pytest
+
+pytest.importorskip("matplotlib")
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+
+SCRIPTS = [
+    "rod_1D.py",
+    "plate_2D.py",
+    "solid_3D.py",
+    "visualization_1D.py",
+    "diagnostics.py",
+    "benchmark_plate_2d.py",
+    "heisler_sphere_cooling.py",
+]
+
+
+@pytest.mark.parametrize("script", SCRIPTS)
+def test_example_script_runs(script):
+    env = dict(os.environ)
+    env["MPLBACKEND"] = "Agg"
+    src = str(ROOT / "src")
+    env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
+
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "examples" / script)],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+
+    assert proc.returncode == 0, (
+        f"{script} exited {proc.returncode}\n{proc.stderr[-2000:]}"
+    )

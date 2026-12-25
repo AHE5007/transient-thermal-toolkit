@@ -917,6 +917,8 @@ class _DriverMixin:
             raise ValueError("times must be finite.")
         if np.any(np.diff(times) <= 0.0):
             raise ValueError("times must be strictly increasing.")
+        if isinstance(theta, bool) or not isinstance(theta, Real):
+            raise TypeError("theta must be a real number.")
         if not np.isfinite(theta) or not 0.0 <= float(theta) <= 1.0:
             raise ValueError("theta must lie in [0, 1].")
 

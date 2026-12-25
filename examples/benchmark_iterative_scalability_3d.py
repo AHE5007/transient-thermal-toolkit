@@ -33,7 +33,11 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from tat.benchmarks import calculate_error_metrics, solver_configurations
+from tat.benchmarks import (
+    calculate_error_metrics,
+    environment_report,
+    solver_configurations,
+)
 from tat.boundary_conditions import PrescribedTemperature, assemble_boundary_inputs
 from tat.fvm.assembly import assemble_transient_conduction_system
 from tat.fvm.control_volume import ControlVolume
@@ -638,7 +642,13 @@ def write_report(rows: list[dict]):
         ])
 
     report_path.write_text(
-        "\n".join(lines),
+        "\n".join([
+            *lines,
+            "",
+            "Environment",
+            "-" * 64,
+            environment_report(),
+        ]),
         encoding="utf-8",
     )
 

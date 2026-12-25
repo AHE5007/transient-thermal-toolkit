@@ -20,6 +20,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
+from tat.benchmarks import environment_report
 from tat.boundary_conditions import PrescribedTemperature
 from tat.fvm.control_volume import ControlVolume
 from tat.mesh.structured import CartesianMesh
@@ -234,6 +235,8 @@ report = (
     f"Final-time RMSE: {rmse:.8e} K\n"
     f"Final-time max absolute error: {max_error:.8e} K\n"
     f"Final-time min/max numerical temperature: {T_num.min():.8f} / {T_num.max():.8f} K\n"
+    "\nEnvironment\n-----------\n"
+    f"{environment_report()}\n"
 )
 (OUTPUT_DIR / "validation_report.txt").write_text(report, encoding="utf-8")
 print(report)
