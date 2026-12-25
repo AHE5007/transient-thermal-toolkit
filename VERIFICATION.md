@@ -521,6 +521,11 @@ floors at the 80-cell spatial error (~2e-3 K), as it must.
 - No view-factor/enclosure radiation.
 - No benchmark with a contact resistance or graded mesh against a
   published reference (those are checked against internal exact solutions).
+- No temperature-dependent-density case: the transient drivers reject a
+  property-object `density` by design (the enthalpy form needs a constant
+  density; `docs/theory.md` §8), so there is nothing to verify there.
+- No unstructured-mesh case: the discretisation is structured
+  tensor-product by construction (USER_GUIDE §20).
 - No rigorous local-error bound for the adaptive BE-CN indicator: it is
   a heuristic controller, conservative for Crank-Nicolson on resolved
   spectra and empirically proportional in ``rtol``, but unproven as a
