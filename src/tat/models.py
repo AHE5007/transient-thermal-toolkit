@@ -569,7 +569,10 @@ class ConductionProblem:
         With the direct solver the conduction operator is factorised once
         and the factors are reused for as long as the operator is unchanged
         (for example, a time-varying ambient temperature or heat flux keeps
-        the same factor).
+        the same factor).  The operator is compared exactly against the
+        cached one, and a step size that differs from the previous one only
+        by floating-point noise (the usual case for ``np.linspace`` time
+        levels) does not force a refactorisation.
 
         Parameters
         ----------
@@ -678,7 +681,8 @@ class ConductionProblem:
 
         factor = None
         matrix = None
-        operator_signature = None
+        cached_conduction = None
+        cached_storage = None
 
         conduction_old, source_old = assemble_at(float(times[0]))
 
@@ -704,21 +708,29 @@ class ConductionProblem:
 
             _check_theta_step_stability(capacitance, conduction_old, theta, dt)
 
-            signature = (
-                theta,
-                float(storage[0]),
-                float(storage[-1]),
-                float(conduction.sum()),
-                int(conduction.nnz),
-            )
-
             if solver_name == "direct":
                 if permc_spec is None:
                     ordering = default_permc_spec(self.cv.shape)
                 else:
                     ordering = permc_spec
 
-                if factor is None or signature != operator_signature:
+                # The factor may be reused only if the assembled operator
+                # is genuinely the same matrix.  The conduction entries are
+                # compared exactly (a sum and an nnz count do not identify
+                # a matrix), while the storage diagonal may differ within
+                # floating-point noise, as it does for the step sizes of
+                # np.linspace.
+                same_conduction = (
+                    cached_conduction is not None
+                    and np.array_equal(conduction.data, cached_conduction[0])
+                    and np.array_equal(conduction.indices, cached_conduction[1])
+                    and np.array_equal(conduction.indptr, cached_conduction[2])
+                )
+                same_storage = cached_storage is not None and np.allclose(
+                    storage, cached_storage, rtol=1e-12, atol=0.0
+                )
+
+                if factor is None or not (same_conduction and same_storage):
                     matrix = (
                         theta * conduction + diags(storage, format="csr")
                     ).tocsc()
@@ -727,7 +739,12 @@ class ConductionProblem:
                         if ordering
                         else splu(matrix)
                     )
-                    operator_signature = signature
+                    cached_conduction = (
+                        conduction.data.copy(),
+                        conduction.indices.copy(),
+                        conduction.indptr.copy(),
+                    )
+                    cached_storage = storage.copy()
 
                 solution = factor.solve(rhs)
             else:

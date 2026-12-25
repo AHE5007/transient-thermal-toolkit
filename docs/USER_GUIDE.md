@@ -852,7 +852,9 @@ Properties of `advance`:
   time-dependent ambient temperature or heat flux keeps the same factor, and
   a time-dependent Dirichlet value does too. Only a changing conductance set
   (a time-dependent `h`, a time-dependent k, a recovering mesh) triggers a
-  refactor.
+  refactor. The operator is compared exactly, and step sizes that differ
+  from the previous one only by floating-point noise (as `np.linspace`
+  produces) also keep the factor.
 - `volumetric_heat_generation` may be `q(cv, t)` and is re-evaluated at each
   step.
 

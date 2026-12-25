@@ -483,3 +483,107 @@ def test_advance_accepts_picard_controls_and_validates_them():
         problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_tolerance=-1.0)
     with pytest.raises(ValueError, match="picard_max_iterations"):
         problem.advance(np.linspace(0.0, 1.0, 3), 300.0, picard_max_iterations=0)
+
+
+def test_advance_never_reuses_a_stale_factor(monkeypatch):
+    # The LU factor may only be reused when the assembled operator is
+    # genuinely the same matrix.  Two convection boundaries whose film
+    # coefficients vary in a compensating way keep the sum of the boundary
+    # conductances constant (and nnz unchanged) while the matrix itself
+    # changes -- the old sum/nnz signature reused a stale factor here and
+    # produced silently wrong results.
+    from scipy.optimize import brentq
+
+    from tat.boundary_conditions import Convection
+
+    cv = slab(nx=20)
+    k = 15.0
+    area = float(cv.face_areas[0][0])
+    g_lo = float(np.ravel(boundary_face_conductance(cv, k, 0, "lower"))[0])
+    g_up = float(np.ravel(boundary_face_conductance(cv, k, 0, "upper"))[0])
+
+    def series_conductance(h, g_cond):
+        convection = h * area
+        return g_cond * convection / (g_cond + convection)
+
+    g_total = series_conductance(10.0, g_lo) + series_conductance(10.0, g_up)
+
+    def h_upper(t):
+        g_lower = series_conductance(10.0 + 5.0 * t, g_lo)
+        target = g_total - g_lower
+        if target <= 0.0:
+            return 1e-12
+        return brentq(lambda h: series_conductance(h, g_up) - target, 1e-12, 1e12)
+
+    problem = ConductionProblem(
+        cv,
+        conductivity=k,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            Convection(0, "lower", lambda t: 10.0 + 5.0 * t, 400.0),
+            Convection(0, "upper", lambda t: h_upper(t), 300.0),
+        ],
+    )
+
+    times = np.linspace(0.0, 1.0, 51)
+    advanced = problem.advance(times, initial_temperature=350.0)
+
+    # Reference: fresh assembly and factorisation at every step.
+    from tat.fvm.assembly import assemble_transient_conduction_system
+    from tat.fvm.face_flux import internal_face_conductance
+    from tat.models import assemble_boundary_inputs
+    from tat.solvers import solve_sparse_direct
+
+    temperature = np.full(cv.shape, 350.0)
+    dt = float(times[1] - times[0])
+    for step in range(50):
+        bc, bt, fl = assemble_boundary_inputs(
+            cv, k, problem.boundary_conditions, time=float(times[step + 1])
+        )
+        matrix, rhs = assemble_transient_conduction_system(
+            cv, 7800.0, 500.0, dt, temperature,
+            internal_conductances={0: internal_face_conductance(cv, k, 0)},
+            boundary_conductances=bc,
+            boundary_temperatures=bt,
+            inward_heat_fluxes=fl or None,
+            theta=1.0,
+        )
+        temperature = solve_sparse_direct(matrix, rhs).solution.reshape(cv.shape)
+
+    np.testing.assert_allclose(
+        advanced.final_temperature, temperature, rtol=1e-10, atol=1e-12
+    )
+
+
+def test_advance_reuses_the_factor_across_linspace_step_sizes(monkeypatch):
+    # np.linspace time levels carry last-ulp noise in their spacing; that
+    # must not defeat the factor cache (it used to refactorise on more than
+    # half of the steps).
+    import tat.models as models_module
+
+    calls = []
+    original = models_module.splu
+
+    def counting_splu(*args, **kwargs):
+        calls.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(models_module, "splu", counting_splu)
+
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", lambda t: 400.0 + 0.0 * t),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    result = problem.advance(np.linspace(0.0, 5.0, 501), initial_temperature=300.0)
+
+    assert np.all(np.isfinite(result.temperatures))
+    assert len(calls) == 1
