@@ -261,6 +261,19 @@ validated safety-critical engineering design tool. Validate material data,
 boundary conditions, mesh convergence and results independently for each
 application.
 
+Headline limitations (full list: USER_GUIDE §20, `docs/theory.md` §8):
+
+- structured tensor-product meshes only (Cartesian, axisymmetric,
+  cylindrical, spherical) — no unstructured meshes;
+- conduction only: no phase change, moving boundaries, advection,
+  anisotropic conductivity tensors, multi-domain coupling or
+  view-factor/enclosure radiation;
+- constant density (temperature-dependent `k(T)` and `cp(T)` supported;
+  the transient drivers reject a temperature-dependent density);
+- the analytic Newton Jacobian covers the built-in boundary conditions —
+  custom `conductances` conditions fall back to Picard iteration;
+- SI units throughout, radiation in absolute temperature (kelvin).
+
 ## Running with uv
 
 [uv](https://docs.astral.sh/uv/) manages the environment from `uv.lock`.

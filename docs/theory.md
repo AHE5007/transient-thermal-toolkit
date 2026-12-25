@@ -213,6 +213,14 @@ accepts time-dependent data.
   reference.
 - A linearised radiation boundary only; no view factors or enclosure
   radiation.
+- Structured tensor-product meshes only (section 1); there is no
+  unstructured-mesh path.
+- The analytic Jacobian (section 6) covers the built-in boundary
+  conditions and temperature-independent custom (`flux_field`) ones; a
+  custom condition exposing `conductances` is iterated with Picard.
+- Volumetric generation is a function of `(cv, t)` only: a
+  temperature-dependent source would need a coupled (e.g. electrothermal)
+  solve, which is out of scope.
 - 3-D is limited by the direct-solver fill-in, not by Python: 40^3 cells
   needs about 1.2 GB and 75 s to factorise with SuperLU.  The 3-D default
   ordering is ``MMD_AT_PLUS_A`` (about half the fill of COLAMD).  The

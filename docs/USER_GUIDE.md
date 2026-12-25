@@ -190,7 +190,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 485 tests
+uv run pytest -q                       # 623 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -858,7 +858,7 @@ no library modification. The methods are:
 
 | Method | Return | Used when |
 |---|---|---|
-| `conductances(cv, conductivity, time=None)` | dict `{(axis, side): array}` | the BC contributes a conductance |
+| `conductances(cv, conductivity, time=None)` | array over the condition's own face | the BC contributes a conductance |
 | `temperature_field(cv, time=None)` | array (scalar/face) | the BC contributes a temperature |
 | `flux_field(cv, time=None)` | array (scalar/face) | the BC contributes a flux |
 
@@ -874,12 +874,9 @@ class BigConductanceDirichlet:
         self._temperature = temperature
 
     def conductances(self, cv, conductivity, time=None):
-        from tat.fvm.face_flux import boundary_face_conductance
         # use a fixed, very large conductance instead of the conduction path
-        return {(self.axis, self.side): np.full(
-            cv.face_areas[self.axis][cv.boundary_face_slices(self.axis, self.side)[1]].shape,
-            self.PRESCRIBED,
-        )}
+        face = cv.boundary_face_slices(self.axis, self.side)[1]
+        return np.full(cv.face_areas[self.axis][face].shape, self.PRESCRIBED)
 
     def temperature_field(self, cv, time=None):
         return self._temperature
@@ -887,6 +884,18 @@ class BigConductanceDirichlet:
 
 In practice you would only reach for this when the built-in classes do not
 have the right physics; for everything in the table above they do.
+
+Two protocol points matter for nonlinear problems (§9). A condition whose
+conductance depends on the (unknown) surface temperature should set
+``needs_surface_temperature = True``; the condition is then re-evaluated
+inside the nonlinear iteration (with ``surface_temperature=`` passed to
+``conductances``). And because a duck-typed ``conductances`` method can
+depend on temperature in a way the library cannot differentiate, such a
+condition rules out the analytic Newton Jacobian: ``nonlinear_solver=
+"auto"`` uses Picard iteration for the whole problem, and an explicit
+``nonlinear_solver="newton"`` raises `ValueError`. A ``flux_field``-only
+condition carries no temperature dependence and keeps the Jacobian
+available.
 
 ---
 
@@ -1211,29 +1220,45 @@ them.
 
 ---
 
-## 9. Nonlinear problems: `k(T)` and radiation
+## 9. Nonlinear problems: `k(T)`, `cp(T)` and radiation
 
 ### 9.1 What turns a problem nonlinear
 
-`ConductionProblem._needs_picard()` is true when either
+`ConductionProblem._needs_nonlinear()` is true when any of the following
+holds:
 
-1. `conductivity` is a `CallableProperty` / `TabulatedProperty`, or
-2. any boundary condition is a `Radiation`.
+1. `conductivity` is temperature-dependent — an object with ``evaluate``
+   (`CallableProperty`, `TabulatedProperty`, or a custom property object);
+2. `specific_heat` is temperature-dependent (same forms) — handled
+   through the enthalpy storage form ``rho (H(T_new) - H(T_old)) / dt``;
+3. any boundary condition declares ``needs_surface_temperature``
+   (`Radiation` does, as can a duck-typed condition, §7.7).
 
-Either triggers a Picard (fixed-point) outer iteration; all four drivers
-(`solve`, `advance`, `advance_adaptive`, `solve_steady`) run it. There is no
-Newton Jacobian in this version.
+In all four drivers (`solve`, `advance`, `advance_adaptive`,
+`solve_steady`) an outer nonlinear iteration then runs per step or solve.
+`density` must be a scalar or a cell-centred array: a
+temperature-dependent density is rejected by the transient drivers with
+`TypeError`, because with ``rho(T)`` the enthalpy product ``rho(T) H(T)``
+would depend on the arbitrary enthalpy reference (`docs/theory.md §8`).
+A temperature-dependent `specific_heat`, by contrast, is supported
+through the enthalpy form.
 
-### 9.2 How the Picard loop works
+### 9.2 Picard-primed Newton (default) and Picard
 
-Per outer iteration `m`:
+``nonlinear_solver="auto"`` (the default) runs **Picard-primed Newton**:
+a few Picard sweeps first bring the iterate into Newton's basin, then
+Newton iterations with the analytic flux Jacobian - differentiating the
+face conductances through ``k(T)`` and the radiation surface balance -
+converge quadratically. ``nonlinear_solver="picard"`` forces the plain
+Picard fixed-point iteration of §9.3. The resolution rules are:
 
-1. Evaluate `k` at `T^(m)` (cell field).
-2. Reassemble the conductances, including the linearised radiation
-   conductance at `T_s^(m)`.
-3. Solve the linear system for `T^(m+1)`.
-4. Stop when `max |T^(m+1) − T^(m)| ≤ picard_tolerance`
-   (default `1e-8`), or raise after `picard_max_iterations` (default `100`).
+- ``"auto"`` falls back to Picard when the analytic Jacobian is
+  unavailable — a duck-typed boundary condition with a ``conductances``
+  method (§7.7) — or when the linear solver assumes a symmetric operator
+  (`linear_solver="cg"` / `"minres"`): the Newton Jacobian of a ``k(T)``
+  problem is non-symmetric.
+- An explicit ``nonlinear_solver="newton"`` that cannot be honoured
+  raises `ValueError` instead of silently degrading.
 
 ```python
 problem = ConductionProblem(
@@ -1255,9 +1280,23 @@ T_nonlinear = problem.solve_steady(
 For `solve`, `advance`, `advance_adaptive` the same two options are accepted
 (the latter two as keyword arguments in the signature; both are validated:
 `picard_tolerance > 0`, `picard_max_iterations ≥ 1`). Non-convergence raises
-`RuntimeError` naming the last change in kelvin, not a silent wrong answer.
+`RuntimeError` naming the last change in kelvin, not a silent wrong answer -
+with a hint to raise the iteration budget, shrink the step, or use
+`nonlinear_solver="picard"`, whichever applies.
 
-### 9.3 `Tall`-step advice
+### 9.3 How the Picard sweeps work, and step-size advice
+
+Per Picard sweep `m`:
+
+1. Evaluate `k` at `T^(m)` (cell field).
+2. Reassemble the conductances, including the linearised radiation
+   conductance at `T_s^(m)`.
+3. Solve the linear system for `T^(m+1)`.
+4. Stop when `max |T^(m+1) − T^(m)| ≤ picard_tolerance`
+   (default `1e-8`), or raise after `picard_max_iterations` (default `100`).
+
+Under ``"auto"`` the sweeps stop as soon as the iterate is primed and
+Newton takes over (§9.2); under ``"picard"`` they run to the tolerance.
 
 - Picard converges linearly; the stronger the `k(T)` dependence and the larger
   the temperature swing per step, the more sweeps. If you see
@@ -1265,7 +1304,15 @@ For `solve`, `advance`, `advance_adaptive` the same two options are accepted
   shrinks with the step.
 - `k(T)` is evaluated at the *cell field*, so a spatially varying `k` is
   natural.
-- `density` and `specific_heat` may not vary with T (no enthalpy form, §20).
+- `specific_heat(T)` is supported through the enthalpy form; only
+  `density` must stay temperature-independent (§9.1).
+- `TabulatedProperty` *clamps* values outside its table to the nearest
+  end point (with zero derivative there), so a transient overshoot does
+  not fail — but extend the table to cover the temperatures you expect
+  rather than relying on the clamp for accuracy.
+- `CallableProperty` without an analytic ``derivative=`` is
+  differentiated by central finite differences for the Newton Jacobian;
+  supply the derivative for strongly nonlinear ``k(T)``.
 
 ### 9.4 Worked radiation balance
 
@@ -1930,7 +1977,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 485 passed
+python -m pytest -q          # 623 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -2237,6 +2284,8 @@ See §12 — the `examples/diagnostics.py` script is the canonical form.
 | `initial_temperature must match the control-volume shape` | array of wrong shape | use `np.full(cv.shape, T0)` or a scalar |
 | `times must be strictly increasing` | duplicated or decreasing times | sort / de-duplicate the array |
 | `store_steps` snapshot error | a sequence that omits 0 or `n_steps` | include both endpoints |
+| `A boundary condition is already set for (axis, side)` | two conditions on the same face | keep one condition per face |
+| `A temperature-dependent density is not supported …` | `density` passed as `CallableProperty` to a transient driver | pass a scalar or cell array; use `specific_heat` (enthalpy form) for temperature-dependent storage |
 
 Note on pure-Neumann steady problems: a domain whose only conditions are
 `HeatFlux`/`Insulated` has a singular steady matrix (the temperature is
@@ -2261,7 +2310,8 @@ Supported:
   insulated; time-dependent scalar/array values;
 - backward Euler, Crank-Nicolson, forward Euler; adaptive stepping;
 - temperature-dependent `k(T)` and `cp(T)` (enthalpy form) via
-  Picard-primed Newton; `density` constant over a run;
+  Picard-primed Newton (Picard fallback, §9.2); `density` a scalar or
+  cell array, constant over a run;
 - sparse direct (SuperLU) and Krylov (CG/MINRES/GMRES/BiCGSTAB) solvers,
   with Jacobi/ILU and optional PyAMG (`tat[amg]`) preconditioning;
 - grid-convergence analysis (`tat.gci`) and visualisation helpers.
@@ -2276,7 +2326,26 @@ Explicitly out of scope (documented in `VERIFICATION.md §7` and
 - multi-domain coupling and view-factor / enclosure radiation;
 - MPI / GPU parallelism (process-level parallelism works for independent
   cases);
-- a manufactured-solution test for spatially varying sources.
+- a manufactured-solution test for spatially varying sources;
+- temperature-dependent density: the transient drivers raise `TypeError`
+  for a property-object density (a scalar or cell array is fine);
+- temperature-dependent heat *sources*: callable generation is
+  `q(cv, t)` — there is no temperature argument;
+- time-dependent data in `solve()` / `solve_steady()`: callable boundary
+  values or coefficients, and callable heat-generation sources, raise
+  `ValueError`/`TypeError` — use `advance()` / `advance_adaptive()`,
+  which carry a time level at which to evaluate them;
+- Newton iteration where its Jacobian is unavailable or inapplicable:
+  duck-typed `conductances` boundary conditions, and the
+  symmetric-only `cg`/`minres` linear solvers, fall back to Picard
+  under `"auto"`; an explicit `nonlinear_solver="newton"` raises
+  instead (§9.2);
+- extrapolation of material tables: `TabulatedProperty` clamps outside
+  its temperature range by design (§6.3).
+
+Units are SI throughout, with no conversion layer: in particular the
+`Radiation` balance is in absolute temperature (kelvin), so do not feed
+it Celsius-scale fields.
 
 3-D cost is a direct-solver fill-in limit: 40³ cells needs about 1.2 GB and
 ~75 s to factorise with SuperLU (the default 3-D ordering roughly halves that
@@ -2292,7 +2361,7 @@ mesh-independent in 3-D (VERIFICATION.md §6.6).
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 485 tests, ~33 s
+python -m pytest -q                      # 623 tests, ~95 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
