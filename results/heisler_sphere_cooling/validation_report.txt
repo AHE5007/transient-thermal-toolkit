@@ -1,0 +1,55 @@
+Transient cooling of a solid sphere - Heisler chart verification
+====================================================================
+
+Problem
+--------------------------------------------------------------------
+Solid sphere, R = 0.05 m, k = 15 W/(m K),
+rho = 8000 kg/m^3, cp = 500 J/(kg K),
+T_i = 400 K suddenly exposed to T_inf = 300 K.
+Analytical reference: separation-of-variables series
+(Carslaw & Jaeger 9.3, Incropera & DeWitt 5.6),
+300 terms; Bi -> infinity uses the prescribed-surface
+eigenvalues zeta_n = n*pi.
+
+Numerical model
+--------------------------------------------------------------------
+SphericalMesh, 80 radial cells x 1 x 1 (solid sphere,
+degenerate r = 0 face), Insulated polar caps, phi periodic,
+Crank-Nicolson (theta = 0.5), LU factor built once per run.
+
+Chart runs (max |T - T_exact| over the radius)
+--------------------------------------------------------------------
+Errors are quoted for Fo >= 0.01, the range the
+classical Heisler charts cover.  The first one or two output
+steps after the sudden immersion carry a larger, spatially
+under-resolved startup error that decays exponentially (see the
+error-history panel of the figure); it is listed in the
+first-step column below for completeness.
+
+Bi =  0.1:  1.573e-03 K   (first output step: 3.938e-03 K, final time: 1.233e-03 K)
+Bi =  0.5:  6.949e-03 K   (first output step: 1.941e-02 K, final time: 1.250e-03 K)
+Bi =    1:  1.216e-02 K   (first output step: 3.814e-02 K, final time: 3.125e-04 K)
+Bi =    5:  3.041e-02 K   (first output step: 1.662e-01 K, final time: 3.454e-07 K)
+Bi =    ∞:  4.654e-02 K   (first output step: 1.021e+01 K, final time: 6.735e-08 K)
+
+Joint space/time convergence at Fo = 0.9
+--------------------------------------------------------------------
+Bi = 1:
+    N =   20: 5.510e-02 K
+    N =   40: 1.499e-02 K
+    N =   80: 4.055e-03 K
+    N =  160: 1.091e-03 K
+    observed order: 1.89
+Bi = ∞:
+    N =   20: 6.551e-04 K
+    N =   40: 1.720e-04 K
+    N =   80: 4.537e-05 K
+    N =  160: 1.195e-05 K
+    observed order: 1.93
+
+Timing
+--------------------------------------------------------------------
+chart runs (5 Biot numbers, 80 cells): 2.91 s
+convergence study (2 x 4 runs, up to 160 cells): 2.95 s
+figure: 1.76 s
+total: 7.63 s

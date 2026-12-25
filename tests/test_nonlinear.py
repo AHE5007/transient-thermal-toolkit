@@ -455,7 +455,9 @@ def test_advance_with_k_of_t_and_time_dependent_source_evaluates_the_source():
         volumetric_heat_generation=lambda cv_, t: 2.0e4 * t,
     )
 
-    result = problem.advance(np.linspace(0.0, 1.0, 51), 300.0)
+    result = problem.advance(
+        np.linspace(0.0, 1.0, 51), 300.0, check_residuals=True
+    )
 
     dt = 0.02
     expected = sum(2.0e4 * ((step + 1) * dt) * dt for step in range(50)) / (
@@ -526,3 +528,65 @@ def test_solve_rejects_a_callable_volumetric_source():
 
     with pytest.raises(TypeError, match="advance"):
         problem.solve(dt=1.0, n_steps=3, initial_temperature=300.0)
+
+
+# ---------------------------------------------------------------------
+# The Picard path of solve() runs its single steps inline
+# ---------------------------------------------------------------------
+
+def picard_slab_problem():
+    from tat.boundary_conditions import PrescribedTemperature
+    from tat.models import ConductionProblem
+    from tat.properties import CallableProperty
+
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(8,)))
+    return ConductionProblem(
+        cv,
+        conductivity=CallableProperty(lambda t: 15.0 + 0.05 * (t - 300.0)),
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+
+def test_picard_solve_path_does_not_reenter_the_multi_step_driver(monkeypatch):
+    # Every Picard sweep used to re-enter solve_transient_conduction_steps
+    # (n_steps=1) with full validation and result allocation; the sweeps now
+    # assemble and solve inline.
+    import tat.models as models
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the multi-step driver must not be re-entered")
+
+    monkeypatch.setattr(models, "solve_transient_conduction_steps", refuse)
+
+    result = picard_slab_problem().solve(0.5, 20, 300.0)
+
+    assert np.all(np.isfinite(result.temperatures))
+    assert result.converged.all()
+
+
+def test_picard_solve_path_keeps_the_explicit_stability_guard():
+    # The guard of the fixed-step driver also protects the Picard path.
+    with pytest.raises(ValueError, match="exceeds the explicit stability"):
+        picard_slab_problem().solve(1.0e4, 2, 300.0, theta=0.4)
+
+
+def test_picard_solve_path_rejects_unknown_options():
+    with pytest.raises(TypeError, match="unexpected option"):
+        picard_slab_problem().solve(0.5, 2, 300.0, no_such_option=1)
+
+
+def test_picard_solve_path_keeps_the_direct_solver_option_rules():
+    with pytest.raises(ValueError, match="only used by iterative solvers"):
+        picard_slab_problem().solve(
+            0.5, 2, 300.0, solver_options={"rtol": 1e-8}
+        )
+
+    with pytest.raises(ValueError, match="Condition estimation"):
+        picard_slab_problem().solve(
+            0.5, 2, 300.0, linear_solver="cg", estimate_condition=True
+        )

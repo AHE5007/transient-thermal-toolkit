@@ -102,3 +102,15 @@ def test_face_coordinates_are_exposed():
         cv.face_coordinates[0],
         [0.0, 0.25, 0.5, 0.75, 1.0],
     )
+
+
+def test_cell_ids_are_cached_and_correct():
+    cv = ControlVolume(
+        CartesianMesh(bounds=((0.0, 1.0), (0.0, 2.0)), cells=(2, 3))
+    )
+
+    # The index array is built once and shared between calls.
+    assert cv.cell_ids is cv.cell_ids
+    np.testing.assert_array_equal(
+        cv.cell_ids, np.arange(6).reshape(2, 3)
+    )

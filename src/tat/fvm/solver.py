@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass
+from numbers import Real
 
 import numpy as np
 from scipy.sparse import diags
@@ -320,11 +321,12 @@ def _check_theta_stability(cv, density, specific_heat, dt, theta,
     ``C/dt > (1 - theta) diag(K)`` in every cell; when it does not the
     recurrence diverges geometrically.  The check is one diagonal pass and
     turns a silent blow-up into a ValueError carrying the largest stable
-    step.
+    step.  The diagonal is computed directly from the conductance arrays;
+    no sparse system is assembled for the check.
     """
-    from tat.fvm.assembly import assemble_steady_conduction_system
+    from tat.fvm.assembly import steady_conduction_diagonal
 
-    conduction, _ = assemble_steady_conduction_system(
+    diagonal = steady_conduction_diagonal(
         cv,
         internal_conductances=internal_conductances,
         boundary_conductances=boundary_conductances,
@@ -332,7 +334,6 @@ def _check_theta_stability(cv, density, specific_heat, dt, theta,
         periodic_conductances=periodic_conductances,
     )
     capacitance = cell_transient_coefficient(cv, density, specific_heat, 1.0)
-    diagonal = np.asarray(conduction.diagonal(), dtype=float).ravel()
     explicit = (1.0 - theta) * diagonal
 
     unstable = explicit > capacitance.ravel() / dt
@@ -566,7 +567,44 @@ def _solve_iterative_steps(
     check_residuals=True,
     callback=None,
 ):
-    """One Krylov solve per step; the matrix changes with the time step."""
+    """One Krylov solve per step; the constant operator is assembled once.
+
+    The inputs describe a constant operator, exactly as in the direct
+    driver, so the conduction matrix, the storage diagonal and the
+    theta-scheme system matrix are assembled once before the loop and only
+    the right-hand side is rebuilt each step.  A user-supplied
+    preconditioner in ``solver_options`` is therefore also built once and
+    reused by every Krylov solve.
+    """
+    if isinstance(theta, bool) or not isinstance(theta, Real):
+        raise TypeError("theta must be a real number.")
+    if not np.isfinite(theta) or not 0.0 <= theta <= 1.0:
+        raise ValueError("theta must lie in [0, 1].")
+    theta = float(theta)
+
+    if solver_options is None:
+        solver_options = {}
+    elif not isinstance(solver_options, dict):
+        raise TypeError("solver_options must be a dictionary or None.")
+
+    conduction, source = assemble_steady_conduction_system(
+        cv,
+        internal_conductances=internal_conductances,
+        boundary_conductances=boundary_conductances,
+        boundary_temperatures=boundary_temperatures,
+        inward_heat_fluxes=inward_heat_fluxes,
+        periodic_conductances=periodic_conductances,
+        volumetric_heat_generation=volumetric_heat_generation,
+    )
+
+    storage_flat = cell_transient_coefficient(
+        cv, density, specific_heat, dt
+    ).ravel()
+
+    matrix = (
+        theta * conduction + diags(storage_flat, format="csr")
+    ).tocsr()
+
     buffer_steps, snapshot_index = _snapshot_layout(n_steps, snapshot_steps)
 
     temperatures, residual_norms, relative_residuals, iterations, converged = (
@@ -575,37 +613,32 @@ def _solve_iterative_steps(
     if snapshot_index is not None:
         temperatures = np.empty((buffer_steps.size, *cv.shape), dtype=float)
 
-    current = initial_temperature
+    current = initial_temperature.reshape(cv.shape).copy()
     if snapshot_index is None:
         temperatures[0] = current
     else:
         temperatures[snapshot_index[0]] = current
 
     for step in range(n_steps):
-        result = solve_transient_conduction(
-            cv,
-            density,
-            specific_heat,
-            dt,
-            current,
-            internal_conductances=internal_conductances,
-            boundary_conductances=boundary_conductances,
-            boundary_temperatures=boundary_temperatures,
-            inward_heat_fluxes=inward_heat_fluxes,
-            periodic_conductances=periodic_conductances,
-            volumetric_heat_generation=volumetric_heat_generation,
-            theta=theta,
-            estimate_condition=estimate_condition,
-            linear_solver=solver_name,
-            solver_options=solver_options,
-            permc_spec=permc_spec,
+        old = current.ravel()
+
+        rhs = storage_flat * old
+
+        if theta < 1.0:
+            # Explicit part of the conduction operator moves to the right.
+            rhs = rhs - (1.0 - theta) * (conduction @ old)
+
+        rhs = rhs + source
+
+        linear = solve_iterative(
+            matrix, rhs, method=solver_name, **solver_options,
         )
 
-        current = result.temperature
-        residual_norms[step] = result.residual_norm
-        relative_residuals[step] = result.relative_residual
-        iterations[step] = result.iterations
-        converged[step] = result.converged
+        current = linear.solution.reshape(cv.shape)
+        residual_norms[step] = linear.residual_norm
+        relative_residuals[step] = linear.relative_residual
+        iterations[step] = linear.iterations
+        converged[step] = linear.converged
 
         if snapshot_index is None:
             temperatures[step + 1] = current

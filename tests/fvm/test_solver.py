@@ -657,6 +657,7 @@ def test_transient_iterative_methods_match_direct(method):
             "rtol": 1e-11,
             "atol": 0.0,
             "maxiter": 1000,
+            "track_residual_history": True,
         },
     )
 
@@ -675,6 +676,7 @@ def test_transient_iterative_methods_match_direct(method):
     assert iterative.condition_estimate is None
     assert iterative.residual_history is not None
     assert np.all(np.isfinite(iterative.residual_history))
+    assert iterative.residual_history.size == iterative.iterations
 
 
 # ------------------------------------------------------------
@@ -1183,3 +1185,126 @@ def test_crank_nicolson_is_not_rejected_for_a_large_step():
 
     result = solve_transient_conduction_steps(**large)
     assert result.temperatures.shape == (3, *cv.shape)
+
+
+# ------------------------------------------------------------
+# Constant-operator assembly hoisting (iterative driver)
+# ------------------------------------------------------------
+
+def _counted_assemblies(monkeypatch):
+    """Count steady-conduction assemblies, wherever they are imported from."""
+    import tat.fvm.assembly as assembly_module
+
+    calls = [0]
+
+    def make_counter(original):
+        def counted(*args, **kwargs):
+            calls[0] += 1
+            return original(*args, **kwargs)
+
+        return counted
+
+    monkeypatch.setattr(
+        solver_module,
+        "assemble_steady_conduction_system",
+        make_counter(solver_module.assemble_steady_conduction_system),
+    )
+    monkeypatch.setattr(
+        assembly_module,
+        "assemble_steady_conduction_system",
+        make_counter(assembly_module.assemble_steady_conduction_system),
+    )
+    return calls
+
+
+def test_iterative_step_driver_assembles_the_operator_once(monkeypatch):
+    from tat.models import internal_conductances
+
+    cv = ControlVolume(
+        CartesianMesh(bounds=((0.0, 1.0), (0.0, 0.5)), cells=(12, 8))
+    )
+    kwargs = dict(
+        cv=cv,
+        density=7800.0,
+        specific_heat=500.0,
+        dt=0.05,
+        initial_temperature=np.full(cv.shape, 300.0),
+        n_steps=10,
+        internal_conductances=internal_conductances(cv, 15.0),
+        boundary_conductances={(0, "lower"): np.full(8, 240.0)},
+        boundary_temperatures={(0, "lower"): np.full(8, 400.0)},
+        linear_solver="cg",
+        solver_options={"rtol": 1e-12, "maxiter": 500},
+    )
+
+    calls = _counted_assemblies(monkeypatch)
+    result = solve_transient_conduction_steps(**kwargs)
+
+    assert calls[0] == 1
+    assert np.all(result.converged)
+
+
+@pytest.mark.parametrize("theta", [1.0, 0.5])
+def test_iterative_step_driver_matches_per_step_solves_exactly(theta):
+    # The hoisted driver must reproduce the previous behaviour of one
+    # solve_transient_conduction call per step, bit for bit.
+    from tat.models import internal_conductances
+
+    cv = ControlVolume(
+        CartesianMesh(bounds=((0.0, 1.0), (0.0, 0.5)), cells=(10, 6))
+    )
+    inputs = dict(
+        internal_conductances=internal_conductances(cv, 15.0),
+        boundary_conductances={(0, "lower"): np.full(6, 240.0)},
+        boundary_temperatures={(0, "lower"): np.full(6, 400.0)},
+    )
+    options = dict(theta=theta, linear_solver="cg",
+                   solver_options={"rtol": 1e-13, "maxiter": 500})
+
+    series = solve_transient_conduction_steps(
+        cv, 7800.0, 500.0, 0.05, np.full(cv.shape, 300.0), 5,
+        **inputs, **options,
+    )
+
+    current = np.full(cv.shape, 300.0)
+    for step in range(5):
+        reference = solve_transient_conduction(
+            cv, 7800.0, 500.0, 0.05, current, **inputs, **options,
+        )
+        current = reference.temperature
+        np.testing.assert_array_equal(
+            series.temperatures[step + 1], current
+        )
+
+
+def test_stability_guard_does_not_assemble_the_sparse_system(monkeypatch):
+    # The theta < 0.5 guard reads the operator diagonal directly from the
+    # conductance arrays; the driver's own assembly is the only one left.
+    from tat.models import internal_conductances
+
+    cv = ControlVolume(
+        CartesianMesh(bounds=((0.0, 1.0),), cells=(10,))
+    )
+    kwargs = dict(
+        cv=cv,
+        density=1000.0,
+        specific_heat=500.0,
+        dt=0.1,
+        initial_temperature=np.full(cv.shape, 300.0),
+        n_steps=3,
+        internal_conductances=internal_conductances(cv, 10.0),
+        boundary_conductances={(0, "lower"): np.array(200.0)},
+        boundary_temperatures={(0, "lower"): np.array(400.0)},
+    )
+
+    calls = _counted_assemblies(monkeypatch)
+    solve_transient_conduction_steps(**kwargs, theta=0.4)
+    assert calls[0] == 1
+
+    # The guard itself still rejects an unstable step with the same message.
+    # diag(K) reaches 400 W/K next to the boundary, C/dt = 5e4/dt, so
+    # theta = 0.4 is unstable from dt > 5e4 / (0.6 * 400) ~ 208 s on.
+    with pytest.raises(ValueError, match="exceeds the explicit stability"):
+        solve_transient_conduction_steps(
+            **{**kwargs, "dt": 300.0}, theta=0.4
+        )

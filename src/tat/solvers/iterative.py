@@ -110,6 +110,7 @@ def solve_iterative(
     maxiter=None,
     M=None,
     restart=None,
+    track_residual_history=False,
 ):
     """Solve ``matrix @ x = rhs`` using a SciPy Krylov solver.
 
@@ -135,14 +136,25 @@ def solve_iterative(
         Preconditioner approximating the inverse of the matrix.
     restart : int, optional
         GMRES restart parameter; ignored by the other methods.
+    track_residual_history : bool, optional
+        Record the true residual norm ``||rhs - A x_k||`` at every iteration
+        of CG, BiCGSTAB and MINRES.  Each recorded value costs one extra
+        sparse matrix-vector product per iteration, which roughly doubles
+        the cost of the solve, so the history is off by default and the
+        ``residual_history`` field is empty.  The final residual norm,
+        the iteration count and the convergence flag are always exact
+        regardless of this switch.  GMRES is unaffected: its callback
+        receives SciPy's own preconditioned residual estimates, which are
+        recorded either way at no extra cost.
 
     Returns
     -------
     IterativeSolveResult
         Includes SciPy's ``info`` code and the true final residual norm.
         For GMRES, residual_history contains SciPy's preconditioned residual
-        estimates (one entry per inner iteration). For the other methods it
-        contains true residual norms evaluated at callback iterates.
+        estimates (one entry per inner iteration).  For the other methods it
+        contains true residual norms evaluated at callback iterates when
+        ``track_residual_history=True``, and is empty otherwise.
     """
     rhs = _validate_system(matrix, rhs)
     method = str(method).lower()
@@ -164,7 +176,12 @@ def solve_iterative(
         if x0.shape != rhs.shape or not np.all(np.isfinite(x0)):
             raise ValueError("x0 must be finite and have the same shape as rhs.")
 
+    if not isinstance(track_residual_history, (bool, np.bool_)):
+        raise TypeError("track_residual_history must be a boolean.")
+    track_residual_history = bool(track_residual_history)
+
     history = []
+    iteration_count = 0
 
     if method == "gmres":
         if restart is not None and (
@@ -172,16 +189,31 @@ def solve_iterative(
             or restart <= 0
         ):
             raise ValueError("restart must be a positive integer or None.")
+
+        # SciPy hands its preconditioned residual estimate to the callback,
+        # so recording the GMRES history costs nothing extra.
         def callback(value):
+            nonlocal iteration_count
+            iteration_count += 1
             history.append(float(value))
+
         solution, info = gmres(
             matrix, rhs, x0=x0, rtol=rtol, atol=atol, maxiter=maxiter,
             M=M, restart=restart, callback=callback, callback_type="pr_norm",
         )
     else:
-        def callback(iterate):
-            residual = rhs - matrix @ iterate
-            history.append(float(np.linalg.norm(residual)))
+        if track_residual_history:
+            def callback(iterate):
+                nonlocal iteration_count
+                iteration_count += 1
+                residual = rhs - matrix @ iterate
+                history.append(float(np.linalg.norm(residual)))
+        else:
+            def callback(iterate):
+                # Counting only: no extra matrix-vector product per
+                # iteration, so a solve costs what SciPy's own solver costs.
+                nonlocal iteration_count
+                iteration_count += 1
 
         solver = {"cg": cg, "bicgstab": bicgstab, "minres": minres}[method]
         kwargs = dict(x0=x0, maxiter=maxiter, M=M, callback=callback, rtol=rtol)
@@ -202,7 +234,7 @@ def solve_iterative(
     # When a run stops early, SciPy reports the iteration count in ``info``.
     # For a converged run the callback count is all we have: CG, BiCGSTAB
     # and MINRES call it once per iteration, GMRES once per inner step.
-    iterations = len(history) if history else max(int(info), 0)
+    iterations = iteration_count if iteration_count else max(int(info), 0)
 
     return IterativeSolveResult(
         solution=solution,
