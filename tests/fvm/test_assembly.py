@@ -154,7 +154,7 @@ def test_heat_flux_boundary_assembly_2d():
 
     rhs = assemble_heat_flux_boundaries(
         cv,
-        {(0, "lower"): np.full(3, 4.0)},
+        {(0, "lower"): np.full((1, 3), 4.0)},
     )
 
     expected = np.zeros(cv.shape)
@@ -211,7 +211,7 @@ def test_periodic_conduction_assembly():
 
     matrix = assemble_periodic_conduction(
         cv,
-        {1: np.array([[4.0]])},
+        {1: np.array([[[4.0]]])},
     )
 
     expected = np.array(
@@ -307,7 +307,7 @@ def test_combined_conduction_matrix_symmetry_and_conservation():
         if cv.face_areas[axis][cv.internal_face_slices(axis)[2]].size
     }
 
-    periodic = {1: np.full((2, 1), 3.0)}
+    periodic = {1: np.full((2, 1, 1), 3.0)}
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -393,8 +393,11 @@ def test_analytical_cylindrical_radial_conduction():
     lower_g = k / np.log(r[0] / r_inner)
     upper_g = k / np.log(r_outer / r[-1])
 
-    lower_shape = cv.face_areas[0][0, :, :].shape
-    upper_shape = cv.face_areas[0][-1, :, :].shape
+    _, lower_face = cv.boundary_face_slices(0, "lower")
+    _, upper_face = cv.boundary_face_slices(0, "upper")
+
+    lower_shape = cv.face_areas[0][lower_face].shape
+    upper_shape = cv.face_areas[0][upper_face].shape
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -447,8 +450,11 @@ def test_analytical_spherical_radial_conduction():
     lower_g = k * delta_omega / (1.0 / r_inner - 1.0 / r[0])
     upper_g = k * delta_omega / (1.0 / r[-1] - 1.0 / r_outer)
 
-    lower_shape = cv.face_areas[0][0, :, :].shape
-    upper_shape = cv.face_areas[0][-1, :, :].shape
+    _, lower_face = cv.boundary_face_slices(0, "lower")
+    _, upper_face = cv.boundary_face_slices(0, "upper")
+
+    lower_shape = cv.face_areas[0][lower_face].shape
+    upper_shape = cv.face_areas[0][upper_face].shape
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -482,7 +488,7 @@ def test_periodic_connections_in_steady_system():
     )
     cv = ControlVolume(mesh)
 
-    periodic_g = np.array([[3.0]])
+    periodic_g = np.array([[[3.0]]])
 
     matrix, rhs = assemble_steady_conduction_system(
         cv,
@@ -1278,12 +1284,12 @@ def test_steady_conduction_diagonal_matches_the_assembled_diagonal():
     internal = internal_conductances(cv, 15.0)
     periodic = periodic_conductances(cv, 15.0)
     conductances = {
-        (1, "lower"): np.full(6, 30.0),
-        (1, "upper"): np.full(6, 45.0),
+        (1, "lower"): np.full((6, 1), 30.0),
+        (1, "upper"): np.full((6, 1), 45.0),
     }
     temperatures = {
-        (1, "lower"): np.full(6, 400.0),
-        (1, "upper"): np.full(6, 300.0),
+        (1, "lower"): np.full((6, 1), 400.0),
+        (1, "upper"): np.full((6, 1), 300.0),
     }
 
     matrix, _ = assemble_steady_conduction_system(

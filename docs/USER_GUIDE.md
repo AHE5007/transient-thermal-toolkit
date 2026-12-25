@@ -120,6 +120,46 @@ small exceptions are listed below). Measured numbers are in
 
 ---
 
+### 0.3 What changed in the face-group fix
+
+The face-group layout convention in the finite-volume core was made
+unambiguous; computed conductance **values are unchanged** (every formula
+is identical to before), but any code that read or wrote a boundary face
+group now sees the layout the mesh already stores its geometry in.
+
+- Every boundary, periodic and internal face group has the layout of the
+  mesh with the group's own axis kept as a **length-1** slice (internal
+  groups: `n − 1` on their axis).  `ControlVolume.boundary_face_slices`
+  and `periodic_face_slices` return slices of that form instead of
+  dropping the axis, and `face_areas`, `face_distances`, conductance and
+  heat-rate arrays all agree.  Code that assumed the old slices dropped
+  the axis must index with `slice(None, 1)`/`slice(-1, None)` on the face
+  axis and add the length-1 dimension when shaping arrays.
+- Boundary-condition fields (`temperature`, `h`, `inward_heat_flux`,
+  `emissivity`, `ambient_temperature`) may be a **0-d scalar**, which is
+  broadcast to the group shape, or an array of exactly the group shape —
+  there is no other accepted shape and anything else raises `ValueError`.
+  Previously a value could silently match a wrong layout and attach to
+  the wrong cell.
+- **Boundary conditions on a face of zero area are now rejected loudly.**
+  A prescribed temperature, flux, convection or radiation condition on a
+  face of zero area (the axis of a solid body, a pole cap) was previously
+  accepted and silently had no effect, because no heat can flow through a
+  zero-area face.  It now raises `ValueError` with the axis and side named;
+  `Insulated` on such a face remains valid and is the way to state it.
+- `cell_heat_balance` accumulates boundary and periodic rates with
+  explicit broadcasting, so a rate value can no longer be dropped on a
+  mesh with a single-cell transverse axis.
+- `boundary_face_heat_rate` on a 1-D mesh returns a length-1 array, and
+  the conductances a boundary condition returns can be fed straight back
+  into `tat.fvm.assembly`.
+
+Existing solutions that used the documented scalars, or the previously
+documented exact-shape per-face arrays, are unaffected in value; the
+layout change affects the exact shape arguments and the slicing helpers.
+
+---
+
 ## 1. Installation
 
 ### 1.1 Runtime dependencies
@@ -683,6 +723,13 @@ Every *value* argument — `temperature`, `h`, `ambient_temperature`,
 `inward_heat_flux`, `emissivity` — may be a **scalar**, a **face-shaped
 array**, or a **callable `f(t)`** (in which case it requires a driver that
 evaluates time: `advance`, `advance_adaptive`, or an explicit `time=`).
+
+A face-shaped array has the **face-group layout**: the shape of the mesh
+with the group's own axis kept as a length-1 slice
+(`cv.face_areas[axis][cv.boundary_face_slices(axis, side)[1]].shape`).
+A **0-d scalar is broadcast** across the whole group; any other shape is
+rejected.  A condition prescribed on a face of zero area (the axis of a
+solid body, a pole cap) is rejected — use `Insulated` there instead.
 
 `side` is `"lower"` or `"upper"`. An axis side may carry only one condition;
 a duplicated `(axis, side)` is rejected.
@@ -1481,6 +1528,9 @@ Helper signatures:
   from the last cell to the first.
 - `cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None,
   periodic_heat_rates=None)` → ndarray of shape `cv.shape`.
+  Each rate argument is a **0-d scalar** (broadcast across the group) or
+  an array of exactly the group shape — internal groups carry `n − 1` on
+  their axis, boundary and periodic groups carry `1`.
 
 ---
 
@@ -1865,6 +1915,16 @@ All expose the `StructuredMesh` interface in §5.
 `face_areas`, `face_distances`, `face_coordinates`, `periodic_axes`,
 `degenerate_faces`, `internal_face_slices(axis)`,
 `boundary_face_slices(axis, side)`, `periodic_face_slices(axis)`.
+
+`face_areas` and `face_distances` are stored so that the faces normal to
+axis `a` have `cells[a] + 1` entries along `a` (`cells[a] - 1` for internal
+faces), and every face group — internal, boundary or periodic — is
+indexed with slices that keep `a` as a length-1 slice (`slice(None, 1)` or
+`slice(-1, None)` for boundary/periodic groups, `slice(1, N)`/`slice(0, N-1)`
+for internal faces).  This is the same layout `face_areas[axis][face]`,
+the conductance functions of `tat.fvm.face_flux` and every
+boundary-condition field use, so a value can never be attached to the
+wrong cell of a mesh with a single-cell transverse axis.
 
 ### 17.3 Boundary conditions — `tat.boundary_conditions`
 

@@ -166,4 +166,4 @@ def test_axisymmetric_radial_boundary_conductance_is_logarithmic():
 
     expected = 10.0 * dz / (r_face * abs(np.log(r_face / r_center)))
 
-    np.testing.assert_allclose(conductance, [expected])
+    np.testing.assert_allclose(conductance, [[expected]])

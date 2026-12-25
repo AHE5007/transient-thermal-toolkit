@@ -375,6 +375,7 @@ blockquote {
 <li><a href="#what-this-document-is-for">0. What this document is for</a><ul>
         <li><a href="#what-changed-in-0.3.1">0.1 What changed in 0.3.1</a></li>
         <li><a href="#what-changed-in-0.3.2">0.2 What changed in 0.3.2</a></li>
+        <li><a href="#what-changed-in-the-face-group-fix">0.3 What changed in the face-group fix</a></li>
         </ul>
         </li>
         <li><a href="#installation">1. Installation</a><ul>
@@ -638,6 +639,19 @@ blockquote {
 <li><strong><code>advance()</code> follows the residual policy of <code>solve()</code></strong>: with the direct solver, <code>residual_norms</code> and <code>relative_residuals</code> are NaN by default (an LU solve is exact; the diagnostic costs a matrix-vector product per step) and are computed when <code>check_residuals=True</code> is passed. The iterative solvers always report the true residual, as before. <strong>If you read <code>result.residual_norms</code> after <code>advance()</code> with the direct solver, pass <code>check_residuals=True</code></strong> — this is the one default-behaviour change of 0.3.2;</li>
 <li>the explicit-stability guard reads the operator diagonal directly from the conductance arrays instead of assembling the sparse system for it, and <code>ControlVolume.cell_ids</code> caches the cell index array that every assembly call used to rebuild.</li>
 </ul>
+<hr />
+</section>
+<section id="what-changed-in-the-face-group-fix" class="level3">
+<h3>0.3 What changed in the face-group fix</h3>
+<p>The face-group layout convention in the finite-volume core was made unambiguous; computed conductance <strong>values are unchanged</strong> (every formula is identical to before), but any code that read or wrote a boundary face group now sees the layout the mesh already stores its geometry in.</p>
+<ul>
+<li>Every boundary, periodic and internal face group has the layout of the mesh with the group's own axis kept as a <strong>length-1</strong> slice (internal groups: <code>n − 1</code> on their axis).  <code>ControlVolume.boundary_face_slices</code> and <code>periodic_face_slices</code> return slices of that form instead of dropping the axis, and <code>face_areas</code>, <code>face_distances</code>, conductance and heat-rate arrays all agree.  Code that assumed the old slices dropped the axis must index with <code>slice(None, 1)</code>/<code>slice(-1, None)</code> on the face axis and add the length-1 dimension when shaping arrays.</li>
+<li>Boundary-condition fields (<code>temperature</code>, <code>h</code>, <code>inward_heat_flux</code>, <code>emissivity</code>, <code>ambient_temperature</code>) may be a <strong>0-d scalar</strong>, which is broadcast to the group shape, or an array of exactly the group shape — there is no other accepted shape and anything else raises <code>ValueError</code>.  Previously a value could silently match a wrong layout and attach to the wrong cell.</li>
+<li><strong>Boundary conditions on a face of zero area are now rejected loudly.</strong> A prescribed temperature, flux, convection or radiation condition on a face of zero area (the axis of a solid body, a pole cap) was previously accepted and silently had no effect, because no heat can flow through a zero-area face.  It now raises <code>ValueError</code> with the axis and side named; <code>Insulated</code> on such a face remains valid and is the way to state it.</li>
+<li><code>cell_heat_balance</code> accumulates boundary and periodic rates with explicit broadcasting, so a rate value can no longer be dropped on a mesh with a single-cell transverse axis.</li>
+<li><code>boundary_face_heat_rate</code> on a 1-D mesh returns a length-1 array, and the conductances a boundary condition returns can be fed straight back into <code>tat.fvm.assembly</code>.</li>
+</ul>
+<p>Existing solutions that used the documented scalars, or the previously documented exact-shape per-face arrays, are unaffected in value; the layout change affects the exact shape arguments and the slicing helpers.</p>
 <hr />
 </section>
 </section>
@@ -1101,6 +1115,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 </tbody>
 </table>
 <p>Every <em>value</em> argument — <code>temperature</code>, <code>h</code>, <code>ambient_temperature</code>, <code>inward_heat_flux</code>, <code>emissivity</code> — may be a <strong>scalar</strong>, a <strong>face-shaped array</strong>, or a <strong>callable <code>f(t)</code></strong> (in which case it requires a driver that evaluates time: <code>advance</code>, <code>advance_adaptive</code>, or an explicit <code>time=</code>).</p>
+<p>A face-shaped array has the <strong>face-group layout</strong>: the shape of the mesh with the group's own axis kept as a length-1 slice (<code>cv.face_areas[axis][cv.boundary_face_slices(axis, side)[1]].shape</code>). A <strong>0-d scalar is broadcast</strong> across the whole group; any other shape is rejected. A condition prescribed on a face of zero area (the axis of a solid body, a pole cap) is rejected — use <code>Insulated</code> there instead.</p>
 <p><code>side</code> is <code>"lower"</code> or <code>"upper"</code>. An axis side may carry only one condition; a duplicated <code>(axis, side)</code> is rejected.</p>
 <section id="prescribedtemperature" class="level3">
 <h3>7.1 <code>PrescribedTemperature</code></h3>
@@ -1733,7 +1748,7 @@ C_P dT_P/dt = Σ_f G_f (T_N − T_P) + q&#39;&#39;&#39;_P V_P + boundary terms</
 <li><code>boundary_face_heat_rate(cv, temperature, boundary_temperature, conductivity, axis, side)</code> — positive inward.</li>
 <li><code>boundary_heat_flux_rate(cv, inward_heat_flux, axis, side)</code>.</li>
 <li><code>periodic_face_heat_rate(cv, temperature, conductivity, axis)</code> — positive from the last cell to the first.</li>
-<li><code>cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None, periodic_heat_rates=None)</code> → ndarray of shape <code>cv.shape</code>.</li>
+<li><code>cell_heat_balance(cv, internal_heat_rates=None, boundary_heat_rates=None, periodic_heat_rates=None)</code> → ndarray of shape <code>cv.shape</code>. Each rate argument is a <strong>0-d scalar</strong> (broadcast across the group) or an array of exactly the group shape — internal groups carry <code>n − 1</code> on their axis, boundary and periodic groups carry <code>1</code>.</li>
 </ul>
 <hr />
 </section>
@@ -2213,6 +2228,7 @@ if __name__ == &quot;__main__&quot;:
 <section id="control-volume-tat.fvm.control_volume" class="level3">
 <h3>17.2 Control volume — <code>tat.fvm.control_volume</code></h3>
 <p><code>ControlVolume(mesh)</code> with <code>mesh</code>, <code>ndim</code>, <code>shape</code>, <code>cell_volumes</code>, <code>face_areas</code>, <code>face_distances</code>, <code>face_coordinates</code>, <code>periodic_axes</code>, <code>degenerate_faces</code>, <code>internal_face_slices(axis)</code>, <code>boundary_face_slices(axis, side)</code>, <code>periodic_face_slices(axis)</code>.</p>
+<p><code>face_areas</code> and <code>face_distances</code> are stored so that the faces normal to axis <code>a</code> have <code>cells[a] + 1</code> entries along <code>a</code> (<code>cells[a] - 1</code> for internal faces), and every face group — internal, boundary or periodic — is indexed with slices that keep <code>a</code> as a length-1 slice (<code>slice(None, 1)</code> or <code>slice(-1, None)</code> for boundary/periodic groups, <code>slice(1, N)</code>/<code>slice(0, N-1)</code> for internal faces). This is the same layout <code>face_areas[axis][face]</code>, the conductance functions of <code>tat.fvm.face_flux</code> and every boundary-condition field use, so a value can never be attached to the wrong cell of a mesh whose other axes have one cell.</p>
 </section>
 <section id="boundary-conditions-tat.boundary_conditions" class="level3">
 <h3>17.3 Boundary conditions — <code>tat.boundary_conditions</code></h3>

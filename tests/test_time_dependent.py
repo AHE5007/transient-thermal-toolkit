@@ -382,16 +382,16 @@ def test_axisymmetric_coupled_rz_problem_converges_at_second_order():
             specific_heat=1.0,
             boundary_conditions=[
                 PrescribedTemperature(
-                    0, "lower", 0.25 - 2.0 * mesh.cell_centers[1] ** 2
+                    0, "lower", 0.25 - 2.0 * mesh.cell_centers[1][None, :] ** 2
                 ),
                 PrescribedTemperature(
-                    0, "upper", 2.25 - 2.0 * mesh.cell_centers[1] ** 2
+                    0, "upper", 2.25 - 2.0 * mesh.cell_centers[1][None, :] ** 2
                 ),
                 PrescribedTemperature(
-                    1, "lower", mesh.cell_centers[0] ** 2
+                    1, "lower", mesh.cell_centers[0][:, None] ** 2
                 ),
                 PrescribedTemperature(
-                    1, "upper", mesh.cell_centers[0] ** 2 - 2.0
+                    1, "upper", mesh.cell_centers[0][:, None] ** 2 - 2.0
                 ),
             ],
         )
