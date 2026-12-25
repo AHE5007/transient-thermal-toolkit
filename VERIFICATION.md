@@ -163,9 +163,41 @@ insulated, top and right edges h = 750 W/(m^2 K) to 0 degC. Reference:
 Both the direct-solver orderings (COLAMD and MMD_AT_PLUS_A) give the same
 answer. See `tests/verification/test_external_benchmarks.py`.
 
+### 6.3 Manufactured solutions
+
+The analytical cases above are necessary but not sufficient: their exact
+fields are linear or logarithmic, profiles for which a two-point flux is
+exact by construction.  `tests/verification/test_manufactured_solutions.py`
+closes that gap.  For each case an analytic field `T_m` is prescribed, the
+source `q = rho cp dT_m/dt - div(k(T_m) grad T_m)` is derived analytically,
+and boundary conditions satisfied by `T_m` are imposed — including a
+convection coefficient and a radiation emissivity derived from the exact
+surface balance, and a two-mode transient field that satisfies the nonlinear
+radiation condition at every instant.  Errors are relative RMS values
+normalised by the manufactured amplitude.
+
+| Case | Refinement | Finest relative RMS error | Observed order |
+|---|---|---|---|
+| Cartesian 2D, steady `q(x, y)` | n = 8...128 | 2.51e-05 | 2.00 |
+| Cartesian 2D, transient `q(x, y, t)`, spatial | n = 8...64, 800 CN steps | 1.07e-04 | 2.00 |
+| Cartesian 2D, transient, temporal (CN) | 192², 12...96 steps | 5.16e-05 | 2.02 |
+| Cartesian 2D, transient, temporal (BE) | 128², 30...240 steps | 1.17e-03 | 0.99 |
+| Graded Cartesian 1D, steady | n = 10...160 | 5.32e-05 | 2.00 |
+| Axisymmetric `k(T)`, steady | n = 8...64 | 1.13e-04 | 1.99 |
+| Cylindrical radial `k(T)`, temporal (CN) | nr = 384, 30...240 steps | 1.15e-05 | 1.93 |
+| Spherical convection, steady | nr = 10...160 | 2.33e-05 | 2.00 |
+| Spherical convection, transient spatial | nr = 10...80, 600 CN steps | 1.03e-04 | 2.00 |
+| Spherical convection, temporal (CN) | nr = 320, 20...160 steps | 4.99e-05 | 1.96 |
+| Radiation, steady (eps = 0.0538 derived) | n = 10...160 | 3.13e-06 | 2.00 |
+| Radiation, transient two-mode, temporal (CN) | n = 320, 30...240 steps | 9.95e-06 | 2.03 |
+
+Together these exercise spatially varying sources, temperature-dependent
+conductivity, convection and radiation on uniform, graded and curved meshes.
+Run them with
+`PYTHONPATH=src python -m pytest tests/verification/test_manufactured_solutions.py -q`.
+
 ## 7. What is not covered
 
-- No manufactured-solution test for spatially varying sources.
 - No enthalpy-form (``cp(T)``) nonlinear solve and no Newton Jacobian.
 - No view-factor/enclosure radiation.
 - No benchmark with a contact resistance or graded mesh against a
