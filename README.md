@@ -180,7 +180,11 @@ reports two published **NAFEMS** benchmarks (T3 transient 1D, T4 steady 2D
 with convection) — see
 `tests/verification/test_external_benchmarks.py`: the toolkit reproduces the
 NAFEMS reference values (36.6 degC and 18.25 degC) within 0.12 % and 0.05 %
-at moderate meshes. `docs/theory.md` describes the discretisation, and
+at moderate meshes. A manufactured-solutions suite
+(`tests/verification/test_manufactured_solutions.py`) additionally verifies
+second-order spatial and temporal accuracy with spatially varying sources,
+temperature-dependent conductivity, convection and radiation on uniform,
+graded and curved meshes. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
 ## Performance notes
@@ -209,7 +213,7 @@ application.
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 485 tests
+uv run pytest -q                    # 544 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
