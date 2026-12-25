@@ -401,7 +401,7 @@ def write_report(local_rows, sweep_rows):
             "",
         ])
 
-    report_path.write_text("\n".join(lines), encoding="utf-8")
+    report_path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
     print(f"Report written to: {report_path.resolve()}")
 
 

@@ -480,7 +480,7 @@ def write_report(chart_runs, study, orders, timings, path):
         f"total: {timings['total']:.2f} s",
         "",
     ]
-    path.write_text("\n".join(lines))
+    path.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
 
 # ---------------------------------------------------------------------------

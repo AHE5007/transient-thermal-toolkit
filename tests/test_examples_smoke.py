@@ -37,6 +37,11 @@ SCRIPTS = [
 def test_example_script_runs(script):
     env = dict(os.environ)
     env["MPLBACKEND"] = "Agg"
+    # Scripts print/write non-ASCII (e.g. "∞" in the Heisler study);
+    # on Windows the child otherwise defaults to cp1252 stdio and
+    # crashes with UnicodeEncodeError.
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     src = str(ROOT / "src")
     env["PYTHONPATH"] = src + os.pathsep + env.get("PYTHONPATH", "")
 
