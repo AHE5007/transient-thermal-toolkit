@@ -204,6 +204,15 @@ def _validate_picard_options(picard_tolerance, picard_max_iterations):
         raise ValueError("picard_max_iterations must be a positive integer.")
 
 
+def _validate_rannacher_steps(rannacher_steps):
+    if isinstance(rannacher_steps, (bool, np.bool_)) or not isinstance(
+        rannacher_steps, (int, np.integer)
+    ):
+        raise TypeError("rannacher_steps must be an integer.")
+    if rannacher_steps < 0:
+        raise ValueError("rannacher_steps must be non-negative.")
+
+
 def _check_theta_step_stability(capacitance, conduction, theta, dt):
     """Reject a theta < 0.5 step beyond the explicit stability limit.
 
@@ -664,6 +673,7 @@ class ConductionProblem:
         picard_tolerance=1e-8,
         picard_max_iterations=100,
         check_residuals=False,
+        rannacher_steps=0,
     ):
         """Advance through an arbitrary sequence of times.
 
@@ -714,6 +724,18 @@ class ConductionProblem:
             Controls of the nonlinear outer iteration used when the
             conductivity depends on temperature or a :class:`Radiation`
             boundary is present.
+        rannacher_steps : int, optional
+            Number of backward-Euler substeps used to cover the first
+            interval instead of the requested theta scheme (Rannacher
+            startup smoothing).  Crank-Nicolson damps the stiffest modes
+            only weakly (amplification factor tending to -1), so a sudden
+            boundary change from a step initial field rings for many
+            steps; two backward-Euler half-steps over the first interval
+            damp those modes while keeping the scheme second-order
+            overall.  The returned series is sampled at ``times`` only,
+            and the diagnostics of the first interval are aggregated
+            onto its single step.  Requires ``theta < 1``; the default
+            ``0`` disables the smoothing.
         check_residuals : bool
             Compute the true-residual diagnostic at every step.  With the
             direct solver an LU solve is exact to machine precision, so
@@ -740,6 +762,25 @@ class ConductionProblem:
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_storage()
         _validate_picard_options(picard_tolerance, picard_max_iterations)
+        _validate_rannacher_steps(rannacher_steps)
+        if rannacher_steps and theta >= 1.0:
+            raise ValueError(
+                "rannacher_steps requires theta < 1; backward Euler "
+                "(theta = 1) needs no startup smoothing."
+            )
+        if rannacher_steps:
+            return self._advance_rannacher(
+                times,
+                initial_temperature,
+                theta=theta,
+                rannacher_steps=int(rannacher_steps),
+                linear_solver=linear_solver,
+                solver_options=solver_options,
+                permc_spec=permc_spec,
+                picard_tolerance=picard_tolerance,
+                picard_max_iterations=picard_max_iterations,
+                check_residuals=check_residuals,
+            )
 
         if self._needs_picard():
             return self._advance_picard_steps(
@@ -918,6 +959,105 @@ class ConductionProblem:
             relative_residuals=relative_residuals,
             iterations=iterations,
             converged=converged,
+        )
+
+    def _advance_rannacher(
+        self,
+        times,
+        initial_temperature,
+        *,
+        theta,
+        rannacher_steps,
+        linear_solver,
+        solver_options,
+        permc_spec,
+        picard_tolerance,
+        picard_max_iterations,
+        check_residuals,
+    ):
+        """Advance with backward-Euler substeps over the first interval.
+
+        The first caller interval is covered by ``rannacher_steps``
+        backward-Euler substeps and the remaining intervals by the
+        requested theta scheme, by delegating to :meth:`advance` twice.
+        Delegation keeps the linear and Picard paths single-sourced;
+        the startup costs only the extra assemblies of the substeps.
+        """
+        options = dict(
+            linear_solver=linear_solver,
+            solver_options=solver_options,
+            permc_spec=permc_spec,
+            picard_tolerance=picard_tolerance,
+            picard_max_iterations=picard_max_iterations,
+            check_residuals=check_residuals,
+        )
+        sub_times = np.linspace(times[0], times[1], rannacher_steps + 1)
+        first = self.advance(
+            sub_times, initial_temperature, theta=1.0, **options
+        )
+        rest = None
+        if times.size > 2:
+            rest = self.advance(
+                times[1:], first.temperatures[-1], theta=theta, **options
+            )
+        return self._combine_rannacher_segments(first, rest, times)
+
+    @staticmethod
+    def _combine_rannacher_segments(first, rest, times):
+        """Sample Rannacher segments at ``times`` and align diagnostics.
+
+        The substeps of the first interval collapse onto its single
+        caller step: residuals report the worst substep, iteration
+        counts sum, and convergence requires every substep converged.
+        """
+        sub_steps = first.times.size - 1
+
+        def worst(values):
+            return np.nan if np.all(np.isnan(values)) else np.nanmax(values)
+
+        def combine(first_values, rest_values, reduce_head):
+            if first_values is None:
+                return None
+            head = reduce_head(np.asarray(first_values)[:sub_steps])
+            tail = (
+                np.asarray(rest_values)
+                if rest_values is not None
+                else np.empty(0, dtype=np.asarray(first_values).dtype)
+            )
+            return np.concatenate([[head], tail])
+
+        temperatures = np.concatenate(
+            [first.temperatures[:1], first.temperatures[-1:]], axis=0
+        )
+        if rest is not None:
+            temperatures = np.concatenate(
+                [temperatures, rest.temperatures[1:]], axis=0
+            )
+
+        def rest_field(name):
+            return getattr(rest, name) if rest is not None else None
+
+        return TransientTimeSeriesResult(
+            times=times,
+            temperatures=temperatures,
+            residual_norms=combine(
+                first.residual_norms, rest_field("residual_norms"), worst
+            ),
+            relative_residuals=combine(
+                first.relative_residuals,
+                rest_field("relative_residuals"),
+                worst,
+            ),
+            iterations=combine(
+                first.iterations,
+                rest_field("iterations"),
+                lambda values: int(np.sum(values)),
+            ),
+            converged=combine(
+                first.converged,
+                rest_field("converged"),
+                lambda values: bool(np.all(values)),
+            ),
         )
 
     def _advance_picard_steps(

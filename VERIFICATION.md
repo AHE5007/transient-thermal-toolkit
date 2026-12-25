@@ -55,6 +55,15 @@ First order for backward Euler, second order for Crank-Nicolson.
 - `examples/benchmark_plate_2d.py`: 2D transient plate against the double
   Fourier series. Running it gives a maximum absolute error of 2.4e-2 K at
   40x40 cells and t = 900 s.
+- `examples/heisler_sphere_cooling.py`: transient cooling of a solid sphere
+  against the Carslaw & Jaeger series (Bi = 0.1...infinity).  The sudden
+  immersion is started with Rannacher smoothing
+  (`advance(..., rannacher_steps=4)`): plain Crank-Nicolson on the same
+  uniform grid rings tens of kelvin below the ambient temperature at
+  Bi -> infinity, while the smoothed startup stays oscillation-free and
+  keeps second-order convergence (max error 7.7e-2 K over Fo >= 0.01 at
+  80 cells, observed order 1.96).  Regression tests for the option are in
+  `tests/test_time_dependent.py`.
 
 ## 4. Time-dependent and steady verification (added in 0.2.0)
 

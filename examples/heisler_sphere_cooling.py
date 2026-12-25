@@ -22,7 +22,10 @@ finite-volume mesh (a solid sphere on the ``(r, theta, phi)`` grid with
 one cell in each angular direction), reproduces the Heisler chart
 numerically, verifies the finite-volume solution against the analytical
 series including a joint space/time refinement study, and renders a
-four-panel figure.
+four-panel figure.  The sudden immersion is started with Rannacher
+smoothing (backward-Euler substeps over the first interval, then
+Crank-Nicolson), which damps the stiffest modes that plain
+Crank-Nicolson leaves ringing.
 
 Run from the project root:
 
@@ -35,9 +38,9 @@ Results:
         validation_report.txt     setup, error metrics, observed order, timing
         heisler_data.npz          chart curves and convergence arrays
 
-The whole script runs in a few seconds: every solve is a one-dimensional
-radial problem with a constant operator, so the LU factor is built once
-per run and reused for all steps.
+The whole script runs in about twenty seconds: every solve is a
+one-dimensional radial problem with a constant operator, so the LU factor
+is built once per run and reused for all steps.
 """
 
 from __future__ import annotations
@@ -69,8 +72,8 @@ BIOT_NUMBERS = (0.1, 0.5, 1.0, 5.0, np.inf)  # curves of the Heisler chart
 N_CELLS_CHART = 80     # radial cells for the chart runs
 FO_FINAL = 2.0         # chart runs end at this Fourier number
 FO_CHART_MIN = 0.01    # errors are quoted for Fo >= this (Heisler range)
-STEPS_PER_CELL = 4     # time steps per radial cell (dt scales with dr)
-TIME_CLUSTERING = 0.02  # linear share of the quadratically clustered grid
+STEPS_PER_CELL = 16    # uniform time steps per radial cell (dt scales with dr)
+RANNACHER_STEPS = 4    # backward-Euler substeps over the first interval
 
 BIOT_PROFILES = 5.0                      # Biot number of the profile panel
 FO_PROFILES = (0.05, 0.1, 0.2, 0.5, 1.0)  # profile snapshots
@@ -202,22 +205,22 @@ def build_sphere_problem(n_cells, bi):
 def solve_sphere(n_cells, bi, fo_final, steps_per_cell=STEPS_PER_CELL):
     """Crank-Nicolson run to ``fo_final``; returns (mesh, times, temperatures).
 
-    The time levels are quadratically clustered towards ``t = 0``,
-    ``t = t_end (c s + (1 - c) s^2)``.  A sudden immersion excites the
+    The time levels are uniform.  A sudden immersion excites the
     short-wavelength modes next to the surface, and Crank-Nicolson damps
-    those only weakly; small steps at the start resolve the startup
-    transient smoothly and keep the scheme at its full second order
-    (measured below), with no visible oscillation anywhere.
+    those only weakly (their amplification factor tends to -1), so plain
+    Crank-Nicolson rings far below the ambient temperature on the first
+    steps.  The first interval is therefore taken with Rannacher
+    smoothing (``RANNACHER_STEPS`` backward-Euler substeps), which damps
+    the stiff modes while keeping the scheme at its full second order.
     """
     mesh, problem = build_sphere_problem(n_cells, bi)
     t_final = fo_final * RADIUS**2 / THERMAL_DIFFUSIVITY
     n_steps = int(steps_per_cell * n_cells)
+    times = np.linspace(0.0, t_final, n_steps + 1)
 
-    s = np.linspace(0.0, 1.0, n_steps + 1)
-    times = t_final * (TIME_CLUSTERING * s
-                       + (1.0 - TIME_CLUSTERING) * s**2)
-
-    result = problem.advance(times, T_INITIAL, theta=0.5)
+    result = problem.advance(
+        times, T_INITIAL, theta=0.5, rannacher_steps=RANNACHER_STEPS
+    )
 
     # Fields are radially uniform in the angular directions: (n_cells,).
     temperatures = result.temperatures[:, :, 0, 0]
@@ -256,6 +259,7 @@ def heisler_chart_runs():
             "exact": exact,
             "max_error": max_error,
             "max_error_chart": float(np.max(max_error[fo >= FO_CHART_MIN])),
+            "min_temperature": float(np.min(temperatures)),
         }
     return runs
 
@@ -379,7 +383,7 @@ def make_figure(chart_runs, study, orders, path):
     ax.set_xlabel("Fourier number  Fo = αt/R²")
     ax.set_ylabel("max$_r$ |T − T$_\\mathrm{exact}$|  [K]")
     ax.set_title("(c) Maximum error over the radius\n"
-                 "(startup spike of the sudden immersion shown)")
+                 "(Fo < 0.01: boundary layer thinner than one cell)")
     ax.legend(loc="upper right", frameon=False)
 
     # -- (d) joint space/time convergence ------------------------------------
@@ -430,24 +434,28 @@ def write_report(chart_runs, study, orders, timings, path):
         "-" * 68,
         f"SphericalMesh, {N_CELLS_CHART} radial cells x 1 x 1 (solid sphere,",
         "degenerate r = 0 face), Insulated polar caps, phi periodic,",
-        "Crank-Nicolson (theta = 0.5), LU factor built once per run.",
+        "uniform time grid, Crank-Nicolson (theta = 0.5) with Rannacher",
+        f"startup smoothing ({RANNACHER_STEPS} backward-Euler substeps over",
+        "the first interval), LU factor built once per run.",
         "",
         "Chart runs (max |T - T_exact| over the radius)",
         "-" * 68,
         f"Errors are quoted for Fo >= {FO_CHART_MIN:g}, the range the",
-        "classical Heisler charts cover.  The first one or two output",
-        "steps after the sudden immersion carry a larger, spatially",
-        "under-resolved startup error that decays exponentially (see the",
-        "error-history panel of the figure); it is listed in the",
-        "first-step column below for completeness.",
+        "classical Heisler charts cover.  At smaller Fo the thermal",
+        "boundary layer is thinner than one radial cell, so a pointwise",
+        "comparison there measures the sub-cell profile, not the scheme;",
+        "the error-history panel shows that range for completeness.",
+        "The Rannacher startup keeps every run oscillation-free: the",
+        "minimum temperature over each run stays at or above the ambient",
+        "temperature (last column below).",
         "",
     ]
     for bi in BIOT_NUMBERS:
         run = chart_runs[bi]
         lines.append(
             f"Bi = {biot_label(bi):>4}:  {run['max_error_chart']:.3e} K"
-            f"   (first output step: {run['max_error'][1]:.3e} K,"
-            f" final time: {run['max_error'][-1]:.3e} K)"
+            f"   (final time: {run['max_error'][-1]:.3e} K,"
+            f" min T over run: {run['min_temperature']:.4f} K)"
         )
     lines += [
         "",

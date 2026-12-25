@@ -42,10 +42,12 @@ limit Bi → ∞.
 
 The numerical model uses the toolkit's spherical finite-volume mesh (a
 solid sphere as `(n, 1, 1)` cells on the `(r, θ, φ)` grid) with
-Crank–Nicolson time integration on a start-clustered time grid. The
-example draws the Heisler chart (centre-line temperature vs Fourier
-number), compares radial profiles with the series solution, plots the
-error history, and runs a joint space/time refinement study at Fo = 0.9.
+Crank–Nicolson time integration on a uniform time grid, started with
+Rannacher smoothing (`rannacher_steps=4` backward-Euler substeps over the
+first interval) so the sudden immersion does not ring. The example draws
+the Heisler chart (centre-line temperature vs Fourier number), compares
+radial profiles with the series solution, plots the error history, and
+runs a joint space/time refinement study at Fo = 0.9.
 
 Run from the repository root:
 
@@ -56,7 +58,7 @@ uv run --extra visualization python examples/heisler_sphere_cooling.py
 
 (or `MPLBACKEND=Agg python examples/heisler_sphere_cooling.py` with an
 editable install). The whole script — five chart runs, the eight
-convergence runs and the figure — takes about 7–8 s on a laptop.
+convergence runs and the figure — takes about 20 s on a laptop.
 
 The example creates the following under `results/heisler_sphere_cooling/`:
 
@@ -67,8 +69,10 @@ The example creates the following under `results/heisler_sphere_cooling/`:
 Verification summary (80 radial cells, ΔT = 100 K, errors quoted over the
 Heisler range Fo ≥ 0.01): max |T − T_exact| over the radius is 1.6e-3 K
 (Bi = 0.1), 6.9e-3 K (Bi = 0.5), 1.2e-2 K (Bi = 1), 3.0e-2 K (Bi = 5) and
-4.7e-2 K (Bi → ∞). Joint refinement in space and time confirms the
-expected second order (observed 1.89 for Bi = 1, 1.93 for Bi → ∞).
+7.7e-2 K (Bi → ∞). Joint refinement in space and time confirms the
+expected second order (observed 1.89 for Bi = 1, 1.96 for Bi → ∞), and
+every run stays oscillation-free (minimum temperature at or above the
+ambient temperature).
 
 Geometry, material, mesh resolution, Biot numbers, and output times are
 configurable near the top of the script.

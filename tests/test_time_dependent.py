@@ -9,11 +9,12 @@ from tat.boundary_conditions import (
     HeatFlux,
     Insulated,
     PrescribedTemperature,
+    Radiation,
     assemble_boundary_inputs,
 )
 from tat.fvm.control_volume import ControlVolume
 from tat.fvm.face_flux import boundary_face_conductance
-from tat.mesh.structured import CartesianMesh
+from tat.mesh.structured import CartesianMesh, SphericalMesh
 from tat.models import ConductionProblem
 
 
@@ -587,3 +588,155 @@ def test_advance_reuses_the_factor_across_linspace_step_sizes(monkeypatch):
 
     assert np.all(np.isfinite(result.temperatures))
     assert len(calls) == 1
+
+
+# ------------------------------------------------------------
+# Rannacher startup smoothing
+# ------------------------------------------------------------
+
+def _sphere_series_dirichlet(x, fo, n_modes=300):
+    """Sphere series for a prescribed surface temperature (Bi -> inf)."""
+    modes = np.arange(1, n_modes + 1)
+    argument = np.outer(modes * np.pi, x)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        profile = np.where(argument == 0.0, 1.0, np.sin(argument) / argument)
+    coefficients = 2.0 * (-1.0) ** (modes + 1)
+    decay = np.exp(-((modes * np.pi) ** 2) * fo)
+    return np.sum(coefficients[:, None] * decay[:, None] * profile, axis=0)
+
+
+def _immersion_sphere(n_cells=40):
+    radius = 0.05
+    mesh = SphericalMesh(
+        bounds=((0.0, radius), (0.0, np.pi), (0.0, 2.0 * np.pi)),
+        cells=(n_cells, 1, 1),
+    )
+    cv = ControlVolume(mesh)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=8000.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "upper", 300.0),
+            Insulated(1, "lower"),
+            Insulated(1, "upper"),
+        ],
+    )
+    return radius, mesh, problem
+
+
+def test_rannacher_startup_damps_crank_nicolson_ringing():
+    radius, mesh, problem = _immersion_sphere(40)
+    diffusivity = 15.0 / (8000.0 * 500.0)
+    final_time = 2.0 * radius**2 / diffusivity
+    times = np.linspace(0.0, final_time, 641)
+
+    plain = problem.advance(times, 400.0, theta=0.5)
+    smooth = problem.advance(times, 400.0, theta=0.5, rannacher_steps=2)
+
+    # Plain Crank-Nicolson rings well below the ambient temperature after
+    # the sudden immersion; the Rannacher startup does not.
+    assert float(np.min(plain.temperatures)) < 280.0
+    assert float(np.min(smooth.temperatures)) >= 300.0 - 1e-6
+
+    # Chart-range accuracy improves by at least an order of magnitude.
+    x = mesh.cell_centers[0] / radius
+    fo = diffusivity * times / radius**2
+    exact = np.array(
+        [300.0 + 100.0 * _sphere_series_dirichlet(x, value) for value in fo]
+    )
+
+    def chart_error(result):
+        error = np.max(
+            np.abs(result.temperatures[:, :, 0, 0] - exact), axis=1
+        )
+        return float(np.max(error[fo >= 0.01]))
+
+    assert chart_error(smooth) < 1.0
+    assert chart_error(smooth) < 0.2 * chart_error(plain)
+
+
+def test_rannacher_startup_keeps_second_order_in_time():
+    cv = ControlVolume(CartesianMesh(bounds=((0.0, 1.0),), cells=(1,)))
+    problem = ConductionProblem(
+        cv,
+        conductivity=2.0,
+        density=2.0,
+        specific_heat=3.0,
+        boundary_conditions=[PrescribedTemperature(0, "lower", 300.0)],
+    )
+    exact = 300.0 + 100.0 * np.exp(-2.0 / 3.0)
+    errors = []
+    for dt in (0.2, 0.1, 0.05, 0.025):
+        times = np.linspace(0.0, 1.0, int(round(1.0 / dt)) + 1)
+        result = problem.advance(
+            times, np.array([400.0]), theta=0.5, rannacher_steps=2
+        )
+        errors.append(abs(float(result.final_temperature[0]) - exact))
+    orders = [
+        np.log2(errors[i] / errors[i + 1]) for i in range(len(errors) - 1)
+    ]
+    assert float(np.mean(orders)) > 1.9
+
+
+def test_rannacher_startup_validates_options_and_aligns_diagnostics():
+    cv = slab(nx=8)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 300.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+    times = np.linspace(0.0, 1.0, 11)
+    result = problem.advance(times, 400.0, theta=0.5, rannacher_steps=2)
+    np.testing.assert_array_equal(result.times, times)
+    assert result.temperatures.shape == (11, 8)
+    assert result.iterations.shape == (10,)
+    assert result.converged.shape == (10,)
+
+    # A single caller interval is two backward-Euler half-steps, sampled
+    # at the caller times only.
+    single = problem.advance([0.0, 1.0], 400.0, theta=0.5, rannacher_steps=2)
+    reference = problem.advance([0.0, 0.5, 1.0], 400.0, theta=1.0)
+    np.testing.assert_allclose(
+        single.temperatures, reference.temperatures[[0, 2]]
+    )
+    assert single.iterations.shape == (1,)
+
+    with pytest.raises(ValueError, match="rannacher_steps"):
+        problem.advance(times, 400.0, theta=1.0, rannacher_steps=2)
+    with pytest.raises(ValueError, match="non-negative"):
+        problem.advance(times, 400.0, theta=0.5, rannacher_steps=-1)
+    with pytest.raises(TypeError, match="integer"):
+        problem.advance(times, 400.0, theta=0.5, rannacher_steps=1.5)
+    with pytest.raises(TypeError, match="integer"):
+        problem.advance(times, 400.0, theta=0.5, rannacher_steps=True)
+
+
+def test_rannacher_startup_aggregates_picard_diagnostics():
+    cv = slab(nx=20)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 300.0),
+            Radiation(0, "upper", 0.9, 300.0),
+        ],
+    )
+    result = problem.advance(
+        np.linspace(0.0, 20.0, 101),
+        400.0,
+        theta=0.5,
+        rannacher_steps=2,
+        picard_tolerance=1e-10,
+    )
+    assert result.converged.all()
+    # The first caller step aggregates both backward-Euler substeps.
+    assert result.iterations[0] >= result.iterations[1] > 0
