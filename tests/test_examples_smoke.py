@@ -45,7 +45,11 @@ def test_example_script_runs(script):
         cwd=ROOT,
         env=env,
         capture_output=True,
-        text=True,
+        # Scripts print non-ASCII (e.g. the infinity symbol in the
+        # Heisler chart labels); decode as UTF-8 explicitly instead of
+        # inheriting the platform locale (cp1252 on Windows).
+        encoding="utf-8",
+        errors="replace",
         timeout=300,
     )
 

@@ -18,7 +18,7 @@ import re
 
 GUIDE = pathlib.Path(__file__).resolve().parents[1] / "docs" / "USER_GUIDE.md"
 
-_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
+_BLOCK = re.compile(r"```python\r?\n(.*?)```", re.DOTALL)
 
 
 def _python_blocks():
