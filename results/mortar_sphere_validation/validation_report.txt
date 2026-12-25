@@ -1,0 +1,76 @@
+Experimental validation: transient cooling of mortar spheres
+====================================================================
+
+Source
+--------------------------------------------------------------------
+A. Sammaritano et al., J. Phys.: Conf. Ser. 3302, 012012 (2026),
+doi:10.1088/1742-6596/3302/1/012012 (open access).  Spherical
+lime-mortar specimens (diameter 69 mm) equilibrated at 60 degC in
+a turbulent-flow oven, then cooled; core temperature recorded
+with a shielded Class 1 type-K thermocouple at the centre
+(tolerance +/-1.5 degC); sampling interval 2 s.  The values
+compared here are the experimental core temperatures tabulated
+in Figure 3.1 of the paper, together with the authors' own
+constant-conductivity (Fourier) inverse-fit curve.
+
+Published properties used unchanged
+--------------------------------------------------------------------
+Radius R = 0.0345 m; cp = 1000 J/(kg K) (EN ISO 10456
+value adopted by the authors); initial condition uniform at the
+first measured core temperature (oven plateau).
+
+TS_OF: rho = 1650 kg/m3, k = 0.5359 +/- 0.0008 W/(m K),
+    alpha = 3.248e-07 m2/s.
+HS3: rho = 1480 kg/m3, k = 0.7534 +/- 0.0015 W/(m K),
+    alpha = 5.091e-07 m2/s.
+
+Boundary condition (identified, see module docstring)
+--------------------------------------------------------------------
+Convection (h, T_inf) plus start offset t_off between the start
+of cooling and the first published logger time, identified by
+nonlinear least squares against the published core temperatures
+with all material properties held at the published values:
+
+TS_OF: h = 40.44 W/(m2 K) (Bi = 2.60), T_inf = 27.50 degC, t_offset = 140 s.
+HS3: h = 18.06 W/(m2 K) (Bi = 0.83), T_inf = 16.76 degC, t_offset = 22 s.
+
+Numerical model
+--------------------------------------------------------------------
+SphericalMesh, 80 radial cells x 1 x 1 (solid sphere,
+degenerate r = 0 face), Insulated polar caps, phi periodic,
+uniform time grid, Crank-Nicolson (theta = 0.5) with Rannacher
+startup smoothing (2 backward-Euler substeps over
+the first interval).  The core temperature is the value of the
+radial cell containing r = 0.
+
+Results (production resolution; refined rerun: 160 cells, dt/2)
+--------------------------------------------------------------------
+TS_OF: RMSE vs experiment 0.096 degC, max 0.180 degC; vs authors' Fourier curve RMSE 0.150 degC, max 0.280 degC.
+    Fourier-number range covered: Fo <= 1.68; refinement changes sampled core temperatures by < 0.005 degC.
+    residuals (simulated - experiment) [degC]: -0.05, -0.00, +0.07, -0.18, -0.08, +0.06, +0.12
+HS3: RMSE vs experiment 0.466 degC, max 0.780 degC; vs authors' Fourier curve RMSE 0.466 degC, max 0.780 degC.
+    Fourier-number range covered: Fo <= 0.76; refinement changes sampled core temperatures by < 0.003 degC.
+    residuals (simulated - experiment) [degC]: -0.00, +0.50, -0.78, -0.35, +0.33, +0.58, +0.18, -0.53
+
+Uncertainty discussion
+--------------------------------------------------------------------
+Both specimens agree with the measurements to well within the
++/-1.5 degC Class 1 thermocouple tolerance over a 33 K transient,
+although the boundary quantities (h, T_inf, t_offset) were
+identified from the same published series: the comparison
+validates the transient-conduction implementation against
+measurement (independent finite-volume discretisation versus
+the authors' finite-difference inverse analysis), not the
+material property values, which originate from the authors'
+inverse fit of this experiment.  Published Figure 3.1 values
+are rounded (0.1-0.5 degC), which accounts for much of the
+HS3 residual (~0.5 degC).  Discretisation error at production
+resolution is below 0.01 degC (refinement column above),
+negligible against these residuals.  See VERIFICATION.md
+section 6.4.
+
+Timing
+--------------------------------------------------------------------
+specimen runs (production + refined): 2.92 s
+figure: 0.96 s
+total: 3.88 s
