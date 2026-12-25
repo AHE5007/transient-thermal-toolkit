@@ -1479,6 +1479,13 @@ counts and solutions):
   unpreconditioned CG grows from 20 to 65. See
   `examples/benchmark_iterative_scalability_3d.py` and VERIFICATION.md §6.6.
 
+Matrix assembly reuses a cached CSR sparsity pattern per control volume:
+the mesh fixes which entries can be nonzero, so repeated assemblies -
+every Picard/Newton sweep and time step - fill values into the existing
+pattern instead of rebuilding index arrays and converting COO to CSR.
+On a 48^3-cell problem this makes steady assembly roughly 5x faster than
+the former per-call COO-to-CSR path, with identical matrices.
+
 ### 11.4 SuperLU ordering: `permc_spec`
 
 `permc_spec=` is accepted by `solve_transient_conduction`,

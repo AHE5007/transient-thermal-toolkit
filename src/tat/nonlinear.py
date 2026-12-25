@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse import coo_matrix, csr_matrix
+from scipy.sparse import csr_matrix
 from scipy.sparse.linalg import splu
 
 from tat.boundary_conditions import (
@@ -26,6 +26,7 @@ from tat.boundary_conditions import (
     _as_field,
     radiation_face_temperature,
 )
+from tat.fvm.assembly import _get_assembly_pattern
 from tat.fvm.control_volume import ControlVolume
 from tat.fvm.face_flux import (
     boundary_face_conductance,
@@ -634,35 +635,47 @@ class _NonlinearMixin:
         )
 
         cell_ids = cv.cell_ids
-        rows = []
-        cols = []
-        data = []
 
-        def add_face_pair(p_ids, n_ids, pp, pn, np_, nn):
+        # Cached CSR pattern (assembly.py): face values accumulate
+        # directly into CSR storage in the same per-entry order the
+        # former COO emission summed them, so results are unchanged.
+        internal = self._internal(conductivity)
+        periodic = periodic_conductances(cv, conductivity)
+        pattern = _get_assembly_pattern(
+            cv,
+            "full",
+            internal_axes=tuple(internal),
+            periodic_axes=tuple(periodic),
+            diagonal="all",
+        )
+        data = np.zeros(pattern.nnz, dtype=float)
+
+        def add_face_pair(slots, pp, nn, pn, np_):
             # Same (row, col) layout as assemble_internal_conduction:
             # (p, p), (n, n), (p, n), (n, p).
-            rows.extend((p_ids, n_ids, p_ids, n_ids))
-            cols.extend((p_ids, n_ids, n_ids, p_ids))
-            data.extend((pp.ravel(), nn.ravel(), pn.ravel(), np_.ravel()))
+            slot_pp, slot_nn, slot_pn, slot_np = slots
+            data[slot_pp] += np.asarray(pp, dtype=float).ravel()
+            data[slot_nn] += np.asarray(nn, dtype=float).ravel()
+            data[slot_pn] += np.asarray(pn, dtype=float).ravel()
+            data[slot_np] += np.asarray(np_, dtype=float).ravel()
 
         def face_entries(conductance, dg_p, dg_n, t_p, t_n, u_p, u_n):
+            # Returns ((p, p), (n, n), (p, n), (n, p)) entries.
             if reference is None:
                 delta = t_p - t_n
                 return (
                     conductance + delta * dg_p,
+                    conductance - delta * dg_n,
                     -conductance + delta * dg_n,
                     -conductance - delta * dg_p,
-                    conductance - delta * dg_n,
                 )
             delta = u_p - u_n
             return (
                 dg_p * delta,
+                -dg_n * delta,
                 dg_n * delta,
                 -dg_p * delta,
-                -dg_n * delta,
             )
-
-        internal = self._internal(conductivity)
         for axis in range(cv.ndim):
             p, n, _ = cv.internal_face_slices(axis)
             conductance = np.asarray(internal[axis], dtype=float)
@@ -678,9 +691,9 @@ class _NonlinearMixin:
                 reference[p] if reference is not None else None,
                 reference[n] if reference is not None else None,
             )
-            add_face_pair(cell_ids[p].ravel(), cell_ids[n].ravel(), *entries)
+            add_face_pair(pattern.internal_slots[axis], *entries)
 
-        for axis, values in periodic_conductances(cv, conductivity).items():
+        for axis, values in periodic.items():
             last, first, _, _ = cv.periodic_face_slices(axis)
             conductance = np.asarray(values, dtype=float)
             a_last, a_first = periodic_face_resistance_coefficients(cv, axis)
@@ -699,7 +712,7 @@ class _NonlinearMixin:
                 reference[last] if reference is not None else None,
                 reference[first] if reference is not None else None,
             )
-            add_face_pair(cell_ids[last].ravel(), cell_ids[first].ravel(), *entries)
+            add_face_pair(pattern.periodic_slots[axis], *entries)
 
         diagonal = np.zeros(cell_ids.size, dtype=float)
         for condition in self.boundary_conditions:
@@ -812,15 +825,6 @@ class _NonlinearMixin:
                 diagonal, ids, np.asarray(contribution, dtype=float).ravel()
             )
 
-        indices = np.arange(cell_ids.size)
-        rows.append(indices)
-        cols.append(indices)
-        data.append(diagonal)
+        data[pattern.diagonal_slots] += diagonal
 
-        return coo_matrix(
-            (
-                np.concatenate(data),
-                (np.concatenate(rows), np.concatenate(cols)),
-            ),
-            shape=(cell_ids.size, cell_ids.size),
-        ).tocsr()
+        return pattern.matrix(data)
