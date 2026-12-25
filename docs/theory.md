@@ -85,6 +85,20 @@ choice; MINRES is the alternative for symmetric systems that are not
 definite. Every iterative result carries `converged`, `iterations` and the
 true residual norm.
 
+For large 3-D systems an algebraic-multigrid preconditioner is
+available through the optional PyAMG dependency (`tat[amg]`):
+smoothed-aggregation AMG applied as one V-cycle.  It is selected by
+name in the driver options, e.g.
+`solver_options={"preconditioner": "amg"}` (equivalently
+`"jacobi"` or `"ilu"`), or built directly with
+`tat.solvers.make_amg_preconditioner`.  AMG is designed for the
+elliptic M-matrices of conduction systems: its Krylov iteration
+count stays essentially constant under mesh refinement (4-6 per step
+from 12^3 to 40^3 cells in the 3-D benchmark, against 20-65 for
+unpreconditioned CG), and its setup cost is small and nearly
+mesh-independent where ILU setup grows rapidly.  With a constant
+operator the hierarchy is built once and reused by every time step.
+
 ## 5. Boundary conditions
 
 `tat.boundary_conditions` builds the conductance and temperature
@@ -179,5 +193,7 @@ accepts time-dependent data.
   radiation.
 - 3-D is limited by the direct-solver fill-in, not by Python: 40^3 cells
   needs about 1.2 GB and 75 s to factorise with SuperLU.  The 3-D default
-  ordering is ``MMD_AT_PLUS_A`` (about half the fill of COLAMD); an
-  AMG-preconditioned Krylov path is the standard next step.
+  ordering is ``MMD_AT_PLUS_A`` (about half the fill of COLAMD).  The
+  optional PyAMG-preconditioned Krylov path (section 4) avoids the
+  fill-in: its iteration count is mesh-independent and its setup cost
+  nearly constant, at the price of the optional dependency.

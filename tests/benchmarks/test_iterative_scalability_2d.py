@@ -54,6 +54,7 @@ def test_solver_configuration_names():
         "cg",
         "cg_jacobi",
         "gmres_ilu",
+        "cg_amg",
     ]
 
 
@@ -115,5 +116,22 @@ def test_unpreconditioned_cg_configuration():
     assert config["linear_solver"] == "cg"
     assert config["preconditioner"] == "none"
     assert config["preconditioner_factory"] is None
+    assert config["options"]["rtol"] == pytest.approx(1e-8)
+    assert config["options"]["atol"] == pytest.approx(0.0)
+
+
+def test_cg_amg_configuration():
+    from tat.solvers.iterative import make_amg_preconditioner
+
+    configs = solver_configurations()
+
+    config = next(
+        config for config in configs
+        if config["name"] == "cg_amg"
+    )
+
+    assert config["linear_solver"] == "cg"
+    assert config["preconditioner"] == "amg"
+    assert config["preconditioner_factory"] is make_amg_preconditioner
     assert config["options"]["rtol"] == pytest.approx(1e-8)
     assert config["options"]["atol"] == pytest.approx(0.0)

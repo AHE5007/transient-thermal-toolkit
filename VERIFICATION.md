@@ -307,6 +307,56 @@ otherwise — at ``A = 0.1 m^2`` the flux was 54.5 W against the correct
 independent root-find of the balance; with the factor restored the flux
 agrees to machine precision.
 
+### 6.6 3-D scalability: AMG preconditioning and NAFEMS-type 3-D cases
+
+Large 3-D systems are where the sparse direct solver stops being the
+right default: its factorisation fill-in grows superlinearly, while
+unpreconditioned CG iteration counts grow with refinement.  The toolkit
+now offers an algebraic-multigrid preconditioner (PyAMG smoothed
+aggregation, optional `tat[amg]` extra) through three equivalent
+spellings - `make_amg_preconditioner(matrix)` passed as `M=`,
+`make_preconditioner("amg", matrix)`, or the driver-level
+`solver_options={"preconditioner": "amg"}` accepted by `solve`,
+`advance`, `advance_adaptive` and `solve_steady`.  With a constant
+operator (the usual transient case) the named preconditioner is built
+once and reused by every step.
+
+`examples/benchmark_iterative_scalability_3d.py` (results in
+`results/benchmark_iterative_scalability_3d/`) runs a transient cube
+(all faces at 400 K from a uniform 300 K, backward Euler, dt = 10 s,
+30 steps) on 12^3 to 40^3 meshes against the separable triple-series
+exact solution:
+
+| mesh | direct | CG (iters/step) | GMRES+ILU (setup) | CG+AMG (iters/step) |
+|---|---|---|---|---|
+| 12^3 | 0.05 s | 20 | 10 (0.02 s) | 4 |
+| 24^3 | 2.0 s | 39 | 20 (0.31 s) | 5 |
+| 32^3 | 9.9 s | 52 | 25 (1.1 s) | 6 |
+| 40^3 | 14.0 s | 65 | 35 (3.4 s) | 6 |
+
+Direct-solver time is already overtaken at 24^3.  AMG-preconditioned CG
+keeps a near-constant iteration count (4 to 6 per step over a 37x range
+of unknowns) with a setup cost that stays at ~0.1 s, where ILU setup
+grows 200-fold over the same range and unpreconditioned CG iterations
+grow roughly linearly in the mesh parameter.  At these sizes plain CG
+is still the fastest in wall-clock - the storage diagonal makes the
+transient systems easy and a PyAMG V-cycle costs more than ~65 sparse
+matvecs - but that advantage erodes with size and vanishes for the
+harder steady systems (on a steady 3-D Poisson system CG's iteration
+count grows from 15 to 31 as the mesh goes from 12^3 to 20^3 cells,
+against AMG's flat 8 to 9).  Every solver's final field matches the
+direct solution to below 1e-4 K and the analytical reference to the
+same ~0.48 K (the backward-Euler temporal error, identical across
+solvers).
+
+Two constructed NAFEMS-type 3-D cases (`tests/verification/
+test_external_benchmarks.py`) cover the 3-D assembly the same way T3/T4
+cover 1-D/2-D: a steady cube with T4-style convection boundaries whose
+exact solution is the 1-D linear profile (reproduced to ~1e-12 K), and
+the transient heated cube above, whose centre temperature the
+Crank-Nicolson + Rannacher solution matches to 0.05 K at 24^3 with the
+exact cube symmetry preserved to round-off.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with

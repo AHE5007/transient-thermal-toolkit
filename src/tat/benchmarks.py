@@ -11,6 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from tat.solvers.iterative import (
+    make_amg_preconditioner,
     make_ilu_preconditioner,
     make_jacobi_preconditioner,
 )
@@ -71,6 +72,13 @@ def solver_configurations():
             "preconditioner_factory": lambda matrix: make_ilu_preconditioner(
                 matrix, drop_tol=1e-4, fill_factor=10.0
             ),
+        },
+        {
+            "name": "cg_amg",
+            "linear_solver": "cg",
+            "preconditioner": "amg",
+            "options": {"rtol": 1e-8, "atol": 0.0},
+            "preconditioner_factory": make_amg_preconditioner,
         },
     ]
 
