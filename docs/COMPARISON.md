@@ -27,13 +27,13 @@ entries describe conduction-relevant capability, not overall worth.
 | Capability | tat | FiPy | OpenFOAM | FEniCSx | MOOSE | COMSOL |
 |---|---|---|---|---|---|---|
 | Method | Cell-centred FV, two-point flux | Cell-centred FV (term composition) | Collocated FV (laplacianFoam; chtMultiRegionFoam) | CG/DG FEM via UFL variational forms | FEM (libMesh), modular kernels/materials | FEM, heat-transfer interfaces |
-| Meshes | Structured orthogonal 1D/2D/3D (a) | Grids 1D/2D/3D + Gmsh polyhedral | blockMesh blocks, snappyHexMesh, general polyhedral | Built-in boxes + Gmsh import; unstructured | Generated + Exodus/Gmsh; unstructured, h-adaptive | Built-in automated mesher + CAD/mesh import |
+| Meshes | Structured orthogonal 1D/2D/3D, graded axes (a) | Grids 1D/2D/3D + Gmsh polyhedral | blockMesh blocks, snappyHexMesh, general polyhedral | Built-in boxes + Gmsh import; unstructured | Generated + Exodus/Gmsh; unstructured, h-adaptive | Built-in automated mesher + CAD/mesh import |
 | Native curvilinear grids (cyl./spherical/r–z) | ● coordinate-integrated conductances | ○ Cartesian only | ◐ wedge/cyclic patches; no r–z formulation | ◐ r-weighted axisymmetric forms by hand | ◐ specialty 1D/RZ in modules; mostly full 3D | ● 2D-axisymmetric native |
-| Time integration | θ-scheme (BE/CN/FE); variable-step `advance()`; adaptive BE/CN control; Rannacher startup | ◐ implicit BE default; CN via explicit terms; Δt user-managed | ● Euler, CrankNicolson, BDF2; adjustable Δt control | ◐ any scheme formulated in UFL; PETSc TS available | ● BE/BDF2/CN; adaptive Δt controllers | ● adaptive variable-order BDF |
+| Time integration | θ-scheme (BE/CN/FE); variable-step `advance()`; adaptive BE/CN heuristic control; Rannacher startup | ◐ implicit BE default; CN via explicit terms; Δt user-managed | ● Euler, CrankNicolson, BDF2; adjustable Δt control | ◐ any scheme formulated in UFL; PETSc TS available | ● BE/BDF2/CN; adaptive Δt controllers | ● adaptive variable-order BDF |
 | Dirichlet BC | ● prescribed temperature, `f(t)` allowed | ● `constrain()` | ● fixedValue | ● essential BCs | ● Dirichlet/Function BCs | ● Temperature |
 | Heat-flux BC | ● prescribed flux | ● fixed gradient / exterior flux | ● fixedGradient, externalWallHeatFlux | ● boundary integral | ● NeumannBC | ● Heat Flux |
 | Convection (Robin) BC | ● `Convection(h, T_inf)`, `f(t)` allowed | ◐ custom flux/gradient terms | ● externalWallHeatFluxTemperature (+correlations) | ● Robin boundary integral (tutorial-standard) | ● convective-flux BCs in heat-transfer apps (b) | ● Convective Heat Flux (+correlations) |
-| Radiation to ambient (single grey surface) | ● linearised `eps·sigma·(T_inf^4 − T_s^4)` | ◐ user T⁴ source/BC terms | ● region radiation models (c) | ◐ T⁴ surface integral via SNES, by hand | ● radiative-flux BCs | ● Surface-to-Ambient Radiation |
+| Radiation to ambient (single grey surface) | ● `eps·sigma·(T_inf^4 − T_s^4)` surface balance at the face temperature | ◐ user T⁴ source/BC terms | ● region radiation models (c) | ◐ T⁴ surface integral via SNES, by hand | ● radiative-flux BCs | ● Surface-to-Ambient Radiation |
 | Enclosure (surface-to-surface) radiation | ○ | ○ | ● viewFactor model | ○ no built-in view-factor machinery | ● net-radiation method, view factors (d) | ● radiosity; diffuse/specular/semitransparent (d) |
 | Participating-media radiation | ○ | ○ | ● P1 / fvDOM | ○ | ◐ P1 diffusion in FV module (Marshak BCs) | ● Rosseland / P1 / DOM |
 | Insulated / symmetry / periodic | ● insulated; periodic axes | ● no-flux default; periodic grids | ● zeroGradient, symmetry, cyclic | ● natural; ◐ periodic spaces | ● natural; PeriodicBC | ● insulation, symmetry, periodic |
@@ -47,7 +47,7 @@ entries describe conduction-relevant capability, not overall worth.
 
 | Capability | tat | FiPy | OpenFOAM | FEniCSx | MOOSE | COMSOL |
 |---|---|---|---|---|---|---|
-| Nonlinear solve (conduction) | ◐ Picard-primed Newton, analytic Jacobian (k(T), cp(T), radiation); Picard fallback | ◐ sweep+relaxation outer loop; coupled equations | ◐ segregated corrector loops | ● SNES Newton, UFL-automatic Jacobians | ● Newton–Krylov (PJFNK), AD Jacobians | ● full Newton, adaptive linearization |
+| Nonlinear solve (conduction) | ● Picard-primed Newton, analytic Jacobian (k(T), cp(T), radiation); Picard fallback where unavailable | ◐ sweep+relaxation outer loop; coupled equations | ◐ segregated corrector loops | ● SNES Newton, UFL-automatic Jacobians | ● Newton–Krylov (PJFNK), AD Jacobians | ● full Newton, adaptive linearization |
 | Direct sparse solver | ● SuperLU (default) | ● SciPy LU | ◐ UMFPACK option; iterative by design | ● PETSc LU (MUMPS/SUperLU_DIST) | ● PETSc direct (LU/MUMPS) | ● MUMPS/PARDISO |
 | Krylov + preconditioning | ● CG/MINRES/GMRES/BiCGSTAB, Jacobi/ILU/AMG | ● CG/GMRES (SciPy/PETSc/Trilinos) | ● PCG/PBiCGStab, DILU/GAMG | ● PETSc Krylov suite | ● PETSc Krylov suite | ● iterative solvers + preconditioners |
 | AMG / multigrid | ◐ PyAMG option (`tat[amg]`); smoothed aggregation V-cycle, mesh-independent iterations | ● PyAMG option | ● GAMG | ● Hypre via PETSc | ● Hypre via PETSc | ● multigrid/AMG preconditioners |
@@ -75,7 +75,7 @@ Notes:
   HeatConduction module.
 - (g) Single process; independent cases parallelise trivially over
   processes. 3D direct solves are bounded by SuperLU fill-in (≈40³
-  cells ≈ 1.2 GB / 75 s here); the optional PyAMG path (`tat[amg]`)
+  cells ≈ 1.2 GB / 75 s); the optional PyAMG path (`tat[amg]`)
   removes that limit with mesh-independent iteration counts, though
   at ≤40³ the transient storage diagonal still makes plain CG the
   fastest wall-clock option. One boundary condition per face is enforced
