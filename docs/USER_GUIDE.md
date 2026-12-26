@@ -195,7 +195,8 @@ removed; nonlinear solves change default path (below).
   resolved steps, not an error bound (§6.9).
 - **Studies**: a three-grid GCI study on NAFEMS T4 (§6.7) and an
   electronics cold-plate application case with energy-balance
-  closure and sensitivities (§6.8).
+  closure and sensitivities (§6.8), extended by a correlation-based
+flow-sweep and duty-cycle parametric study (§6.13).
 - **Performance**: matrix assembly reuses cached CSR sparsity
   patterns per control volume (roughly 5x faster assembly;
   bit-identical matrices), and the internal `models.py` drivers were
