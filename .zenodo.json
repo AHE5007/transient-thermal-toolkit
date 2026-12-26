@@ -14,11 +14,7 @@
     "grid convergence index",
     "Python"
   ],
-  "license": {
-    "id": "MIT"
-  },
+  "license": "mit",
   "access_right": "open",
-  "resource_type": {
-    "type": "software"
-  }
+  "upload_type": "software"
 }
