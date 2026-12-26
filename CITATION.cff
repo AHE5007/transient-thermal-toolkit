@@ -19,8 +19,8 @@ authors:
   - family-names: Ekrami
     given-names: Amir H.
     email: github.a.h.ekrami@gmail.com
-version: 0.3.3
-date-released: 2026-12-25
+version: 0.3.4
+date-released: 2026-12-26
 license: MIT
 repository-code: https://github.com/AHE5007/transient-thermal-toolkit
 url: https://github.com/AHE5007/transient-thermal-toolkit
