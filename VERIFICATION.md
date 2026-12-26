@@ -540,6 +540,55 @@ resolutions the coarsest backward-Euler steps are still
 pre-asymptotic, which the test asserts as a wider first-order band
 (0.8-1.15) rather than the tighter 2-D criterion.
 
+### 6.11 Experimental validation: wind-tunnel rod heating
+
+`examples/validation_rod_wind_tunnel.py` predicts the axial
+excess-temperature histories of an aluminium rod (diameter 3.175 mm,
+length 150 mm) heated at one end in a 5 m/s wind-tunnel crossflow,
+from the public dataset of Tomanek & Stutts (Mendeley Data,
+doi:10.17632/sbcf36976g.1, CC-BY 4.0; related paper
+doi:10.1016/j.applthermaleng.2020.116362).  Six thermocouples sit at
+0-50 mm from the heated face (10 mm spacing); the two runs used here
+(`50al1`, `100al1`, ~35 K and ~82 K rises, 0.2 s sampling) reach
+steady state within the ~300 s records.  Unlike section 6.4, **no
+parameter is fitted to the compared histories**:
+
+- density (2767.99 kg/m3) and specific heat (896 J/kg K) are the
+  published measured values;
+- conductivity is the handbook 6061-T6 value (167 W/(m K); its cp
+  matches the published 896) with an uncertainty band
+  [130, 237] W/(m K) spanning commercial aluminium alloys, because
+  the rod stock grade is not reported;
+- the lateral crossflow loss enters as the fin sink -(4h/D)*theta
+  with h = 133.3 W/(m2 K) from the Churchill-Bernstein correlation
+  (air at 300 K), banded x[0.85, 1.20]; in the toolkit the sink is a
+  volumetric source lagged one time level (refined rerun changes
+  TC2-TC6 by at most 0.07 degC);
+- the hot-end temperature is the measured TC1 history itself
+  (1 s moving average) imposed as a Dirichlet condition, the tip is
+  adiabatic, and the initial excess temperature is zero.
+
+TC2-TC6 are therefore predictions.  Nominal RMSE by station:
+
+| run | TC2 | TC3 | TC4 | TC5 | TC6 | envelope coverage (min) |
+|---|---|---|---|---|---|---|
+| 50al1 | 0.15 | 0.82 | 0.88 | 0.82 | 1.42 | 95.9 % |
+| 100al1 | 0.20 | 1.51 | 1.65 | 1.44 | 2.90 | 96.5 % |
+
+The a-priori band (k x h corners) contains at least 96% of the
+measured points at every station.  Scope: TC1 is an imposed measured
+input (the same device as the measured-surface conditions of
+section 6.4), so TC1 agreement is by construction; repeat runs at the
+100-class condition in the dataset agree within ~0.5 degC.  The
+dataset authors' inverse-fit estimates for these runs
+(k = 146.5/148.7 W/(m K), h = 141.5/139.0 W/(m2 K)) lie inside the
+band and fit slightly better, as expected for parameters fitted to
+the same histories; the dominant predictive uncertainty is the
+unreported alloy grade entering through k.  Run it with
+`PYTHONPATH=src MPLBACKEND=Agg python examples/validation_rod_wind_tunnel.py`;
+`tests/verification/test_experimental_validation_rod.py` guards the
+reproduction at coarse resolution.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
