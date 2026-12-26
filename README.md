@@ -223,7 +223,7 @@ software release. Metadata live in the repository-root `CITATION.cff`
 the default branch); the intended form is:
 
 > Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
-> (Version 0.3.4) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+> (Version 0.3.4) [Software]. Zenodo. https://doi.org/10.5281/zenodo.25663986
 
 ```bibtex
 @software{ekrami2026tat,
@@ -232,7 +232,7 @@ the default branch); the intended form is:
   version   = {0.3.4},
   year      = {2026},
   publisher = {Zenodo},
-  doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
+  doi       = {10.5281/zenodo.25663986},
   url       = {https://github.com/AHE5007/transient-thermal-toolkit}
 }
 ```
@@ -247,9 +247,10 @@ the default branch); the intended form is:
 3. Publish a GitHub release (tag, e.g. `v0.3.4`): Zenodo archives the
    source automatically and mints a version DOI for that release plus
    an all-versions concept DOI.
-4. Paste the concept DOI into the `identifiers` field of
-   `CITATION.cff` (template included as a comment) and into the
-   citation block above, then commit.
+4. The concept DOI (`10.5281/zenodo.25663985`) is recorded in the
+   `identifiers` field of `CITATION.cff`; update it only if a new
+   concept DOI is ever minted, and add each version DOI to the
+   citation block above when a release is published.
 
 ## Performance notes
 

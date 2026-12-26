@@ -1,15 +1,8 @@
 # Citation metadata for the Transient Thermal Analysis Toolkit.
 #
 # This file is read by GitHub ("Cite this repository") and by Zenodo
-# when a release is archived.  Once the Zenodo DOI has been minted
-# (see README.md, "How to cite"), add:
-#
-# identifiers:
-#   - type: doi
-#     value: 10.5281/zenodo.xxxxxxx
-#   - type: url
-#     value: https://doi.org/10.5281/zenodo.xxxxxxx
-#
+# when a release is archived.  The DOI below is the Zenodo concept DOI
+# (all versions); the v0.3.4 version DOI is 10.5281/zenodo.25663986.
 cff-version: 1.2.0
 title: Transient Thermal Analysis Toolkit (tat)
 message: >-
@@ -24,6 +17,11 @@ date-released: 2026-12-26
 license: MIT
 repository-code: https://github.com/AHE5007/transient-thermal-toolkit
 url: https://github.com/AHE5007/transient-thermal-toolkit
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25663985
+  - type: url
+    value: https://doi.org/10.5281/zenodo.25663985
 abstract: >-
   A Python finite-volume solver for transient heat conduction on
   structured Cartesian, axisymmetric, cylindrical and spherical
