@@ -4,6 +4,7 @@ A small finite-volume solver for transient heat conduction on structured
 orthogonal meshes (Cartesian, cylindrical and spherical).
 """
 
+from tat import gci
 from tat.boundary_conditions import (
     Convection,
     HeatFlux,
@@ -46,5 +47,6 @@ __all__ = [
     "TransientTimeSeriesResult",
     "solve_transient_conduction",
     "solve_transient_conduction_steps",
+    "gci",
     "__version__",
 ]

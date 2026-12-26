@@ -189,6 +189,20 @@ regime shown to be inadequate at 540 W), streamwise coolant warming,
 uv run --extra visualization --extra amg python examples/electronics_cold_plate.py
 ```
 
+## Interface benchmark — discontinuous k with contact resistance
+
+`interface_contact_benchmark.py` solves steady conduction across a
+composite slab (known interface, cell-wise discontinuous
+conductivity) with an area-specific contact resistance applied at
+the interface face only, on uniform and interface-graded meshes.
+The exact resistance-network profile (piecewise linear with a
+temperature jump) is reproduced at solver precision (~1e-12 K).
+See VERIFICATION.md §6.14.
+
+```bash
+PYTHONPATH=src python examples/interface_contact_benchmark.py
+```
+
 ## Adaptive-stepping estimator analysis
 
 `adaptive_estimator_study.py` examines what the BE-CN difference

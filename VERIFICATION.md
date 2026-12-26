@@ -681,6 +681,63 @@ maldistribution, two-phase or flow coupling.  Run it with
 `tests/verification/test_cold_plate_parametric.py` guards the
 orderings at coarse resolution.
 
+
+Uncertainty budget at the 8 L/min design point (nominal steady peak
+79.23 degC; effects on the peak interface temperature):
+
+| Source | Assessment | Effect |
+|---|---|---|
+| Spatial discretisation | Three-grid GCI on this plate geometry (section 6.8): GCI_fine 0.072% on the 24-48-96 triple, 0.005% on the finest triple | ~0.03 K |
+| Temporal discretisation | Duty-cycle (20 s) peak at dt = 0.5/0.25/0.125 s: 69.62/69.72/69.77 degC, i.e. first-order (backward Euler) with ~0.05 K error at the production dt = 0.25 s | ~0.05 K |
+| Linear solver | Direct LU at production settings (factorisation-exact; residual diagnostic available via `check_residuals`) | negligible |
+| Conductivity | k -/+10% (alloy/handbook spread) | +2.68 / -2.23 K |
+| Film coefficient | h -/+25% (correlation and channel-assumption uncertainty) | +9.57 / -5.94 K |
+| Contact resistance | Not modelled: a perfect module-to-plate bond is assumed. At the 3e5 W/m2 module flux each 1e-5 m2 K/W of interface resistance adds 3 K directly, so this excluded term can dominate the budget and needs thermal-interface-material data to bound | excluded |
+| Measurement | Not applicable (simulation study); sensor uncertainties belong to the section 6.4/6.11 validations | n/a |
+
+Combination: numerical terms (~0.06 K combined) are negligible next
+to the input terms.  The adverse corner (k -10% with h -25%) was
+recomputed directly at +12.38 K; treating the two inputs as
+independent (handbook conductivity versus correlation film
+coefficient) their adverse one-sided terms combine root-sum-square
+to 9.9 K.  The corner value is retained as the conservative design
+bound.  The budget is film-coefficient-dominated, which is the
+quantitative version of the design reading above: at this operating
+point, money spent characterising the channel flow buys more
+certainty than mesh refinement.
+
+### 6.14 Interface benchmark: discontinuous k, contact resistance, graded mesh
+
+`examples/interface_contact_benchmark.py` exercises three features
+at once against an exact resistance-network reference: a composite
+slab (k = 180 W/(m K) for x < 0.04 m, 50 W/(m K) beyond; ends held
+at 450/300 K), an area-specific contact resistance
+R = 2e-4 m2 K/W applied at the interface face only, and a mesh
+graded towards the interface (8 geometric cells on the left,
+12 on the right, changing every cell width while keeping a face
+exactly at x = 0.04 m).  The exact steady profile is piecewise
+linear with flux q = 92.5 kW/m2 and an 18.49 K jump across the
+contact.  Maximum cell-centre errors:
+
+| mesh | R_contact [m2 K/W] | max error [K] |
+|---|---|---|
+| uniform (20 cells) | 0 | 6.8e-13 |
+| uniform | 2e-4 | 6.8e-13 |
+| graded (8+12) | 0 | 2.2e-12 |
+| graded | 2e-4 | 1.1e-12 |
+
+The finite-volume operator is the exact resistance network for
+this steady one-dimensional problem once interfaces are
+mesh-aligned, so solver-precision errors are expected; the case
+guards the *composition* (discontinuous cell conductivity,
+localised contact array, graded face positions) rather than the
+individual features, which have their own unit checks.  It is an
+exact-solution benchmark, not published experimental data (see
+section 7).  Run it with
+`PYTHONPATH=src python examples/interface_contact_benchmark.py`;
+`tests/verification/test_interface_contact_benchmark.py` guards
+all four combinations.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
@@ -688,8 +745,10 @@ orderings at coarse resolution.
   the Picard iteration; the analytic Jacobian covers the built-in
   conditions and ``flux_field``-only customs.
 - No view-factor/enclosure radiation.
-- No benchmark with a contact resistance or graded mesh against a
-  published reference (those are checked against internal exact solutions).
+- No benchmark with a contact resistance or graded mesh against
+  published experimental data.  The combination is checked against
+  an exact resistance-network solution (section 6.14); published
+  interface-resistance measurements are the remaining gap.
 - No temperature-dependent-density case: the transient drivers reject a
   property-object `density` by design (the enthalpy form needs a constant
   density; `docs/theory.md` §8), so there is nothing to verify there.

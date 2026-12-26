@@ -30,11 +30,19 @@ new discretisation, but it does demand results.
 > **Implementation status (2026-12-26).** The P0 additions A1-A3 are
 > implemented: second experimental validation (VERIFICATION.md 6.11),
 > measured FiPy head-to-head (6.12), parametric cold-plate study
-> (6.13) — each with guard tests (suite now 671 passed, 1 skipped).
+> (6.13) — each with guard tests (suite now 675 passed, 1 skipped).
 > A4 (Zenodo DOI) is prepared and awaiting the account-side webhook
 > plus release publication; see the A4 note in section 5.1.
 > This branch is released as v0.3.4 (the earlier v0.3.3 draft
 > release was superseded before publication).
+> External assessment of the v0.3.4 archive (2026-12-26) triaged:
+> done -- public `tat.gci` exposure, CONTRIBUTING/issue templates,
+> review-document consolidation, interface+contact benchmark
+> (6.14), cold-plate uncertainty budget (6.13 table). Deferred --
+> a further independent-property dataset (search exhausted; 6.11
+> already avoids fitting), the 2-D FiPy extension, an NHT-B theory
+> section, and an adaptive-indicator effectivity study against
+> step doubling.
 
 ## 2. What each journal actually wants (publisher-stated)
 

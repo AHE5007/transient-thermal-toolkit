@@ -1,5 +1,12 @@
 # Publication paths for this project
 
+> **Status (2026-12-26).** The P0 additions identified since this note
+> was written are implemented in v0.3.4 (VERIFICATION.md sections
+> 6.11-6.13) plus the interface benchmark (6.14). What remains is
+> account-side: the Zenodo DOI (a draft v0.3.4 release is prepared)
+> and the manuscript itself. The venue analysis below is unchanged.
+
+
 Assessment of where this toolkit can be published, written in
 December 2026 against the current state of the code (v0.3.2 plus the
 unreleased P1/P2 work). Item 6 of the journal-readiness evaluation —
