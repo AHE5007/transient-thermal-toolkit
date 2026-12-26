@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: User guide
+    url: https://github.com/AHE5007/transient-thermal-toolkit/blob/main/docs/USER_GUIDE.md
+    about: Usage questions are usually answered by the guide and VERIFICATION.md
+  - name: Contributing guide
+    url: https://github.com/AHE5007/transient-thermal-toolkit/blob/main/CONTRIBUTING.md
+    about: Development setup, testing, and release process
