@@ -634,6 +634,53 @@ built-in nonlinear/radiation handling, transient throughput).
 `tests/benchmarks/test_fipy_comparison.py` guards a coarse subset
 when FiPy is installed (skipped in CI).
 
+### 6.13 Application study: cold-plate flow sweep and duty cycling
+
+`examples/cold_plate_parametric_study.py` extends section 6.8 from a
+single design point into the questions a designer asks.  The flat
+h = 5000 W/(m2 K) is replaced by a channel correlation for an assumed
+wide-shallow water channel under the plate (80 mm wide x 4 mm high,
+Dh = 7.62 mm, 25 degC properties): laminar constant-flux Nu = 5.38
+below Re = 2300, Gnielinski above Re = 3000 (linear blend between),
+with the streamwise bulk-temperature rise P/(mdot cp) applied to the
+convection-boundary temperature.  Production resolution is the
+48 x 32 x 4 grid validated in section 6.8; transients use backward
+Euler at dt = 0.25 s so duty switches land on step boundaries.
+
+Steady sweep at 540 W:
+
+| flow [L/min] | Re | Nu | h [W/(m2 K)] | bulk rise [K] | T_peak [degC] |
+|---|---|---|---|---|---|
+| 1 | 445 | 5.4 | 429 | 7.77 | 189.09 |
+| 2 | 889 | 5.4 | 429 | 3.89 | 187.03 |
+| 4 | 1778 | 5.4 | 429 | 1.94 | 185.99 |
+| 8 | 3556 | 26.4 | 2107 | 0.97 | 79.23 |
+| 16 | 7113 | 54.8 | 4368 | 0.49 | 62.91 |
+
+The correlation reaches the section 6.8 value h = 5000 at about
+18 L/min in this channel.  Uncertainty at 8 L/min: k +/-10% moves
+the peak by +2.68/-2.23 K, h -/+25% by +9.57/-5.94 K (film-dominated,
+asymmetric), worst corner +12.38 K (91.60 degC).  Duty-cycle
+transients at 8 L/min (600 s): the continuous step settles exactly
+on the steady value (79.23 degC, an internal check); 50% cycling at
+20 s period swings 35.09 K with peak 69.72 degC and mean 52.32 degC
+(the half-power steady value, as linearity requires), at 120 s
+period it swings 53.20 K peaking at 78.74 degC, and the worst
+uncertainty corner under the fast cycle peaks at 77.36 degC.
+Design reading: in this channel sizing the laminar regime cannot
+remove 540 W at any acceptable temperature (peak > 185 degC); the
+first turbulent point brings the peak to ~79 degC, beyond which
+returns diminish (h ~ flow^0.8, bulk rise ~ 1/flow); fast duty
+cycling is filtered by the plate capacitance (peak below the
+continuous peak), slow cycling is not, so interface sizing must
+use the cycle peak, not the mean.  Scope: uniform-h film model in
+the Dietl & Vasel pre-design treatment, assumed channel geometry,
+bulk rise evaluated at cycle-mean power for duty cases; no
+maldistribution, two-phase or flow coupling.  Run it with
+`PYTHONPATH=src MPLBACKEND=Agg python examples/cold_plate_parametric_study.py`;
+`tests/verification/test_cold_plate_parametric.py` guards the
+orderings at coarse resolution.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with

@@ -208,7 +208,11 @@ uncertainty envelope. An application case study
 (`examples/electronics_cold_plate.py`, VERIFICATION.md §6.8) applies the
 toolkit to a liquid-cooled power-electronics cold plate with literature
 data, a three-grid GCI mesh study, global energy-balance closure at
-solver precision, and k/h (±%) sensitivity. `docs/theory.md` describes the discretisation, and
+solver precision, and k/h (±%) sensitivity. A parametric companion study
+(`examples/cold_plate_parametric_study.py`, VERIFICATION.md §6.13)
+replaces the flat film coefficient with a channel-correlation h(Q)
+(exposing a laminar-to-turbulent design cliff), adds streamwise
+coolant warming, duty-cycle transients and focused uncertainty corners. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
 ## Publication plans

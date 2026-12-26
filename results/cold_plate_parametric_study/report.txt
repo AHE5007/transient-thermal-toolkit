@@ -1,0 +1,41 @@
+Cold-plate parametric design study (companion to VERIFICATION.md 6.8)
+====================================================================
+
+channel: 80 mm wide x 4 mm high, Dh = 7.62 mm; water at 25 C inlet
+plate: 6061-T6 120x80x10 mm, k = 167 W/(m K), two 30 W/cm2 modules (540 W)
+
+Steady flow sweep (540 W continuous; production grid 48x32x4)
+--------------------------------------------------------------------
+flow [L/min]   Re        Nu      h [W/m2K]   bulk rise [K]   T_peak [C]
+          1       445      5.4         429            7.77       189.09
+          2       889      5.4         429            3.89       187.03
+          4      1778      5.4         429            1.94       185.99
+          8      3556     26.4        2107            0.97        79.23
+         16      7113     54.8        4368            0.49        62.91
+reference: the parent study's flat h = 5000 W/(m2 K) at 25 C bulk gives 60.52 C on this grid (VERIFICATION.md 6.8); the correlation reaches h = 5000 at about 18 L/min in this channel.
+
+Steady uncertainty at 8 L/min (nominal peak from the sweep above)
+--------------------------------------------------------------------
+  k -10%                           T_peak   81.91 C (+2.68 K vs nominal)
+  k +10%                           T_peak   76.99 C (-2.23 K vs nominal)
+  h -25%                           T_peak   88.80 C (+9.57 K vs nominal)
+  h +25%                           T_peak   73.28 C (-5.94 K vs nominal)
+  worst corner (k -10%, h -25%)    T_peak   91.60 C (+12.38 K vs nominal)
+
+Duty-cycle transients at 8 L/min (600 s, dt = 0.25 s, BE)
+--------------------------------------------------------------------
+  continuous step: T_peak(600 s) = 79.23 C (steady check: 79.23 C)
+  duty 50%, period 20 s: final-cycle swing 35.09 K, peak 69.72 C, mean 52.32 C
+  duty 50%, period 120 s: final-cycle swing 53.20 K, peak 78.74 C, mean 52.16 C
+  worst corner (k -10%, h -25%), duty 20 s: peak 77.36 C, swing 37.90 K
+
+Design reading
+--------------------------------------------------------------------
+Below transition (Q <= 4 L/min here, laminar Nu = 5.38) the peak
+interface temperature exceeds 186 C at 540 W:
+this channel sizing cannot remove the load in the laminar regime.
+The first turbulent point (8 L/min, h = 2107) brings the peak to 79.2 C;
+further flow yields diminishing returns (film coefficient grows
+roughly with flow^0.8 while bulk rise falls as 1/flow).
+
+Timing: total 20.6 s

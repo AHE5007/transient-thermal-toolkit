@@ -122,6 +122,19 @@ less than 0.01 °C, so the residuals are measurement/rounding error,
 not discretisation error.
 
 
+## Experimental validation — wind-tunnel rod heating
+
+`validation_rod_wind_tunnel.py` predicts thermocouple histories along
+a 3.175 mm aluminium rod in a 5 m/s crossflow (Tomanek & Stutts,
+Mendeley Data doi:10.17632/sbcf36976g.1) with no fitted parameters:
+published density/specific heat, a handbook-conductivity band, a
+Churchill–Bernstein film coefficient, and the measured TC1 history
+imposed at the hot end. See VERIFICATION.md §6.11.
+
+```bash
+PYTHONPATH=src MPLBACKEND=Agg python examples/validation_rod_wind_tunnel.py
+```
+
 ## Linear-solver scalability (2D and 3D)
 
 `benchmark_iterative_scalability_2d.py` and
@@ -166,6 +179,11 @@ modules, with published material data, a four-grid GCI mesh study
 on the finest triple), global energy-balance closure at solver
 precision, and k/h sensitivity runs. See VERIFICATION.md §6.8 for the
 tables and the stated simplifications.
+
+`cold_plate_parametric_study.py` extends the case into a design
+study: correlation-based h(Q) for an assumed channel (with the laminar
+regime shown to be inadequate at 540 W), streamwise coolant warming,
+50% duty-cycle transients and uncertainty corners (VERIFICATION.md §6.13).
 
 ```bash
 uv run --extra visualization --extra amg python examples/electronics_cold_plate.py
