@@ -1,0 +1,38 @@
+Head-to-head benchmark: toolkit vs FiPy (exact-reference problems)
+====================================================================
+
+FiPy version: 4.0.3
+FiPy linear solver: direct LU (matching toolkit direct solves)
+
+Python 3.11.2
+NumPy 2.4.6
+SciPy 1.17.1
+PyAMG 5.4.1
+Linux-6.1.158+-x86_64-with-glibc2.36
+
+P1 transient linear (Fo_end = 0.1, 2000 steps, both codes):
+  tat CN  = theta 0.5 with Rannacher startup; tat BE / FiPy = implicit
+  backward Euler.  Errors are L2 at cell centres vs the Fourier series.
+
+cells   tatCN err    order   tatCN s    tatBE err    tatBE s    FiPy err     order   FiPy s
+   10   2.169e-03     nan      0.69   2.213e-03      0.56   2.213e-03     nan    13.12
+   20   5.383e-04    2.01      0.57   5.824e-04      0.54   5.824e-04    1.93    12.92
+   40   1.343e-04    2.00      0.52   1.784e-04      0.51   1.784e-04    1.71    12.23
+   80   3.357e-05    2.00      0.55   7.771e-05      0.54   7.771e-05    1.20    12.34
+  160   8.392e-06    2.00      0.54   5.258e-05      0.53   5.258e-05    0.56    12.76
+
+P2 steady k(T) (tat column = steady Newton solve):
+
+   10   1.977e-01     nan      0.00   nan       nan   2.132e-01     nan     0.07
+   20   4.951e-02    2.00      0.01   nan       nan   5.471e-02    1.96     0.07
+   40   1.238e-02    2.00      0.01   nan       nan   1.387e-02    1.98     0.07
+   80   3.096e-03    2.00      0.01   nan       nan   3.492e-03    1.99     0.07
+  160   7.741e-04    2.00      0.01   nan       nan   8.761e-04    1.99     0.08
+
+P3 steady radiation BC (tat column = steady Newton solve):
+
+   10   9.371e-13     nan      0.00   nan       nan   2.769e-12     nan     0.05
+   20   3.617e-12   -1.95      0.00   nan       nan   2.876e-12   -0.05     0.05
+   40   6.308e-12   -0.80      0.00   nan       nan   2.850e-12    0.01     0.05
+   80   1.889e-11   -1.58      0.00   nan       nan   2.847e-12    0.00     0.05
+  160   1.522e-11    0.31      0.00   nan       nan   2.814e-12    0.02     0.05

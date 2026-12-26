@@ -376,7 +376,8 @@ blockquote {
         <li><a href="#what-changed-in-0.3.1">0.1 What changed in 0.3.1</a></li>
         <li><a href="#what-changed-in-0.3.2">0.2 What changed in 0.3.2</a></li>
         <li><a href="#what-changed-in-the-face-group-fix">0.3 What changed in the face-group fix</a></li>
-        <li><a href="#what-changed-in-0.3.3">0.4 What changed in 0.3.3</a></li>
+        <li><a href="#what-changed-in-0.3.4">0.4 What changed in 0.3.4</a></li>
+        <li><a href="#what-changed-in-0.3.3">0.5 What changed in 0.3.3</a></li>
         </ul>
         </li>
         <li><a href="#installation">1. Installation</a><ul>
@@ -655,15 +656,26 @@ blockquote {
 <p>Existing solutions that used the documented scalars, or the previously documented exact-shape per-face arrays, are unaffected in value; the layout change affects the exact shape arguments and the slicing helpers.</p>
 <hr />
 </section>
+<section id="what-changed-in-0.3.4" class="level3">
+<h3>0.4 What changed in 0.3.4</h3>
+<p>Journal-targeted additions on top of 0.3.3 (see <code>docs/JOURNAL_REVIEW.md</code> for the venue analysis behind them):</p>
+<ul>
+<li><strong>Second experimental validation</strong> (§6.11): thermocouple histories along an aluminium rod in a wind tunnel (Tomanek &amp; Stutts, Mendeley Data doi:10.17632/sbcf36976g.1) predicted with no fitted parameters — published rho/cp, a handbook-conductivity band and a Churchill-Bernstein film coefficient, with the measured hot-end history imposed and five downstream sensors predicted (worst nominal RMSE 2.9 degC, &gt;=96% envelope coverage).</li>
+<li><strong>Measured head-to-head benchmark vs FiPy</strong> (§6.12): three exact-reference problems (transient Fourier, steady k(T), steady radiation boundary) showing identical errors to FiPy’s backward-Euler discretisation and second-order convergence of the toolkit’s Crank-Nicolson path. The benchmark uses direct LU solves on the FiPy side, after finding FiPy’s default iterative tolerance stagnates steady errors well above discretisation level (documented in the benchmark).</li>
+<li><strong>Parametric cold-plate study</strong> (§6.13): the §6.8 application extended to a correlation-based h(Q) under an assumed channel geometry, exposing a laminar-to-turbulent design cliff at 540 W, plus uncertainty corners and duty-cycle transients.</li>
+<li>Test suite grows to 669 tests (1 skipped).</li>
+</ul>
+<hr />
+</section>
 <section id="what-changed-in-0.3.3" class="level3">
-<h3>0.4 What changed in 0.3.3</h3>
+<h3>0.5 What changed in 0.3.3</h3>
 <p>The journal-readiness programme: nonlinear-solver capability, verification depth, and documentation honesty. No public API was removed; nonlinear solves change default path (below).</p>
 <ul>
 <li><strong>Picard-primed Newton</strong> with the analytic flux Jacobian is now the default nonlinear solver (<code>nonlinear_solver="auto"</code>): a few Picard sweeps prime the iterate, Newton finishes quadratically. <code>nonlinear_solver="picard"</code> restores the previous fixed-point path; an explicit <code>"newton"</code> raises where the Jacobian is unavailable (duck-typed <code>conductances</code> conditions, CG/MINRES). <code>cp(T)</code> is supported through the enthalpy storage form; only <code>density</code> must stay temperature-independent. The radiation boundary now solves its surface balance at the face temperature, so the converged fixed point satisfies the exact Stefan-Boltzmann balance.</li>
 <li><strong><code>advance()</code> gained Rannacher startup smoothing</strong> (<code>rannacher_steps=</code>): backward-Euler substeps over the first interval damp Crank-Nicolson ringing from incompatible initial data.</li>
 <li><strong>PyAMG preconditioning</strong> (<code>tat[amg]</code> extra, <code>linear_solver="cg"</code> with <code>solver_options={"preconditioner": "amg"}</code>) with mesh-independent iteration counts in 3-D, plus a bundled scalability benchmark; constructed NAFEMS-type 3-D steady/transient cases join T3/T4.</li>
-<li><strong>Verification breadth</strong>: a manufactured-solutions suite across 2-D/3-D Cartesian, graded, axisymmetric, cylindrical and spherical geometries (VERIFICATION.md §6.10), an experimental validation against published mortar-sphere cooling data (<a class="xref" href="#a-named-material-material-and-from_material">§6.4</a>), and an analysis of the adaptive BE-CN indicator showing it is a heuristic controller - conservative for Crank-Nicolson at resolved steps, not an error bound (§6.9).</li>
-<li><strong>Studies</strong>: a three-grid GCI study on NAFEMS T4 (§6.7) and an electronics cold-plate application case with energy-balance closure and sensitivities (§6.8).</li>
+<li><strong>Verification breadth</strong>: a manufactured-solutions suite across 2-D/3-D Cartesian, graded, axisymmetric, cylindrical and spherical geometries (VERIFICATION.md §6.10), an experimental validations against published mortar-sphere cooling data (<a class="xref" href="#a-named-material-material-and-from_material">§6.4</a>) and a no-fitted-parameter wind-tunnel rod dataset (§6.11), and an analysis of the adaptive BE-CN indicator showing it is a heuristic controller - conservative for Crank-Nicolson at resolved steps, not an error bound (§6.9).</li>
+<li><strong>Studies</strong>: a three-grid GCI study on NAFEMS T4 (§6.7) and an electronics cold-plate application case with energy-balance closure and sensitivities (§6.8), extended by a correlation-based flow-sweep and duty-cycle parametric study (§6.13).</li>
 <li><strong>Performance</strong>: matrix assembly reuses cached CSR sparsity patterns per control volume (roughly 5x faster assembly; bit-identical matrices), and the internal <code>models.py</code> drivers were split into <code>drivers</code>/<code>nonlinear</code>/<code>adaptive</code> behind the same facade.</li>
 <li><strong>Documentation</strong>: <a class="xref" href="#scope-limitations-and-honest-non-goals">§20</a> rewritten as an audited limitations list; new <code>docs/COMPARISON.md</code> (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL) and <code>docs/PUBLICATION.md</code> (venue paths).</li>
 </ul>
@@ -688,7 +700,7 @@ blockquote {
 <p><code>uv.lock</code> pins the whole environment.</p>
 <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> sync <span class="at">--extra</span> visualization          <span class="co"># runtime deps + matplotlib</span></span>
 <span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> sync <span class="at">--extra</span> visualization <span class="at">--dev</span>    <span class="co"># also pytest and ruff</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span>                       <span class="co"># 660 tests</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run pytest <span class="at">-q</span>                       <span class="co"># 669 tests</span></span>
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run ruff check src tests examples</span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python examples/rod_1D.py</span></code></pre></div>
 <p><code>uv run</code> installs the project into <code>.venv</code> in editable mode, so <code>import tat</code> works with no separate install step. To use the environment interactively:</p>
@@ -710,7 +722,7 @@ blockquote {
 <span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.models <span class="im">import</span> ConductionProblem</span>
 <span id="cb6-6"><a href="#cb6-6" aria-hidden="true" tabindex="-1"></a><span class="im">from</span> tat.boundary_conditions <span class="im">import</span> PrescribedTemperature</span>
 <span id="cb6-7"><a href="#cb6-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(tat.__version__)                     <span class="co"># 0.3.3</span></span>
+<span id="cb6-8"><a href="#cb6-8" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(tat.__version__)                     <span class="co"># 0.3.4</span></span>
 <span id="cb6-9"><a href="#cb6-9" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb6-10"><a href="#cb6-10" aria-hidden="true" tabindex="-1"></a>cv <span class="op">=</span> ControlVolume(CartesianMesh(bounds<span class="op">=</span>((<span class="fl">0.0</span>, <span class="fl">0.1</span>),), cells<span class="op">=</span>(<span class="dv">40</span>,)))</span>
 <span id="cb6-11"><a href="#cb6-11" aria-hidden="true" tabindex="-1"></a>problem <span class="op">=</span> ConductionProblem(</span>
@@ -725,7 +737,7 @@ blockquote {
 <span id="cb6-20"><a href="#cb6-20" aria-hidden="true" tabindex="-1"></a>)</span>
 <span id="cb6-21"><a href="#cb6-21" aria-hidden="true" tabindex="-1"></a>result <span class="op">=</span> problem.solve(dt<span class="op">=</span><span class="fl">1.0</span>, n_steps<span class="op">=</span><span class="dv">200</span>, initial_temperature<span class="op">=</span><span class="fl">300.0</span>)</span>
 <span id="cb6-22"><a href="#cb6-22" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(result.final_temperature.<span class="bu">min</span>(), result.final_temperature.<span class="bu">max</span>())</span></code></pre></div>
-<p>Expected output: <code>0.3.3</code> followed by a temperature range that has relaxed from 300 K towards the linear 300–400 K steady profile (the transient has not yet reached it — see <a class="xref" href="#solve_steady">§8.5</a> for <code>solve_steady</code>).</p>
+<p>Expected output: <code>0.3.4</code> followed by a temperature range that has relaxed from 300 K towards the linear 300–400 K steady profile (the transient has not yet reached it — see <a class="xref" href="#solve_steady">§8.5</a> for <code>solve_steady</code>).</p>
 <hr />
 </section>
 </section>
@@ -2216,7 +2228,7 @@ if __name__ == &quot;__main__&quot;:
 </section>
 <section id="full-test-suite" class="level3">
 <h3>16.6 Full test suite</h3>
-<div class="sourceCode" id="cb61"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb61-1"><a href="#cb61-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>          <span class="co"># 660 passed</span></span>
+<div class="sourceCode" id="cb61"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb61-1"><a href="#cb61-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>          <span class="co"># 669 passed</span></span>
 <span id="cb61-2"><a href="#cb61-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ruff</span> check src tests examples  <span class="co"># All checks passed</span></span></code></pre></div>
 <p>Coverage is 92 % of <code>src/</code> (2,211 statements, 178 missed).</p>
 <hr />
@@ -2660,7 +2672,7 @@ plot_temperature_slices(mesh, result, step, *, xy_index=None, xz_index=None,
 <h2>21. Development and testing</h2>
 <div class="sourceCode" id="cb74"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb74-1"><a href="#cb74-1" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pip install <span class="at">-e</span> <span class="st">&quot;.[visualization]&quot;</span> pytest ruff</span>
 <span id="cb74-2"><a href="#cb74-2" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb74-3"><a href="#cb74-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>                      <span class="co"># 660 tests, ~160 s</span></span>
+<span id="cb74-3"><a href="#cb74-3" aria-hidden="true" tabindex="-1"></a><span class="ex">python</span> <span class="at">-m</span> pytest <span class="at">-q</span>                      <span class="co"># 669 tests, ~170 s</span></span>
 <span id="cb74-4"><a href="#cb74-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ruff</span> check src tests examples            <span class="co"># lint</span></span>
 <span id="cb74-5"><a href="#cb74-5" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb74-6"><a href="#cb74-6" aria-hidden="true" tabindex="-1"></a><span class="co"># heavier checks, only if you touch the numerics:</span></span>

@@ -540,6 +540,147 @@ resolutions the coarsest backward-Euler steps are still
 pre-asymptotic, which the test asserts as a wider first-order band
 (0.8-1.15) rather than the tighter 2-D criterion.
 
+### 6.11 Experimental validation: wind-tunnel rod heating
+
+`examples/validation_rod_wind_tunnel.py` predicts the axial
+excess-temperature histories of an aluminium rod (diameter 3.175 mm,
+length 150 mm) heated at one end in a 5 m/s wind-tunnel crossflow,
+from the public dataset of Tomanek & Stutts (Mendeley Data,
+doi:10.17632/sbcf36976g.1, CC-BY 4.0; related paper
+doi:10.1016/j.applthermaleng.2020.116362).  Six thermocouples sit at
+0-50 mm from the heated face (10 mm spacing); the two runs used here
+(`50al1`, `100al1`, ~35 K and ~82 K rises, 0.2 s sampling) reach
+steady state within the ~300 s records.  Unlike section 6.4, **no
+parameter is fitted to the compared histories**:
+
+- density (2767.99 kg/m3) and specific heat (896 J/kg K) are the
+  published measured values;
+- conductivity is the handbook 6061-T6 value (167 W/(m K); its cp
+  matches the published 896) with an uncertainty band
+  [130, 237] W/(m K) spanning commercial aluminium alloys, because
+  the rod stock grade is not reported;
+- the lateral crossflow loss enters as the fin sink -(4h/D)*theta
+  with h = 133.3 W/(m2 K) from the Churchill-Bernstein correlation
+  (air at 300 K), banded x[0.85, 1.20]; in the toolkit the sink is a
+  volumetric source lagged one time level (refined rerun changes
+  TC2-TC6 by at most 0.07 degC);
+- the hot-end temperature is the measured TC1 history itself
+  (1 s moving average) imposed as a Dirichlet condition, the tip is
+  adiabatic, and the initial excess temperature is zero.
+
+TC2-TC6 are therefore predictions.  Nominal RMSE by station:
+
+| run | TC2 | TC3 | TC4 | TC5 | TC6 | envelope coverage (min) |
+|---|---|---|---|---|---|---|
+| 50al1 | 0.15 | 0.82 | 0.88 | 0.82 | 1.42 | 95.9 % |
+| 100al1 | 0.20 | 1.51 | 1.65 | 1.44 | 2.90 | 96.5 % |
+
+The a-priori band (k x h corners) contains at least 96% of the
+measured points at every station.  Scope: TC1 is an imposed measured
+input (the same device as the measured-surface conditions of
+section 6.4), so TC1 agreement is by construction; repeat runs at the
+100-class condition in the dataset agree within ~0.5 degC.  The
+dataset authors' inverse-fit estimates for these runs
+(k = 146.5/148.7 W/(m K), h = 141.5/139.0 W/(m2 K)) lie inside the
+band and fit slightly better, as expected for parameters fitted to
+the same histories; the dominant predictive uncertainty is the
+unreported alloy grade entering through k.  Run it with
+`PYTHONPATH=src MPLBACKEND=Agg python examples/validation_rod_wind_tunnel.py`;
+`tests/verification/test_experimental_validation_rod.py` guards the
+reproduction at coarse resolution.
+
+### 6.12 Head-to-head benchmark against FiPy
+
+`examples/benchmark_fipy_comparison.py` solves three problems with
+independent exact solutions using this toolkit and FiPy 4.0.3 on
+identical grids (N = 10-160 cells), reporting L2 error at cell
+centres and wall time: (P1) transient linear conduction (Fourier
+series), (P2) steady k(T) = k0 (1 + beta (T - T0)) (Kirchhoff
+transform), (P3) steady conduction with a radiating face (analytic
+flux balance).  Configuration notes, because they matter more than
+the raw numbers: FiPy's standard transient mode is backward Euler,
+so the toolkit is reported both as BE and as CN (theta = 0.5 with
+Rannacher startup); all FiPy solves use its direct LU solver,
+matching the toolkit's direct sparse solves — with FiPy's default
+iterative solver at default tolerance the P2/P3 errors stagnate far
+above discretisation error (verified by switching solvers), which
+would have measured solver tolerance rather than the discretisation.
+
+Findings (full tables and timings in
+`results/benchmark_fipy_comparison/report.txt`):
+
+- P1: with BE on both sides the errors agree to all printed digits
+  at every grid (identical finite-volume discretisation — a mutual
+  cross-code check).  The toolkit's CN configuration keeps observed
+  order 2.00 down to 8.4e-6 at N = 160, while BE (either code) bends
+  to an apparent order 0.56 at the finest grid as the temporal-error
+  floor (5.3e-5) dominates.  For the fixed 2000-step runs the
+  toolkit took ~0.55 s against FiPy's ~12 s (per-step equation
+  assembly overhead in this FiPy version/configuration; indicative
+  only, single machine).
+- P2: both codes are second order (observed 2.00 toolkit, 1.99
+  FiPy); finest-grid errors 7.7e-4 K (toolkit, native
+  CallableProperty + Newton) vs 8.8e-4 K (FiPy coefficient-update
+  sweeps).
+- P3: the exact profile is linear and both codes reproduce it to
+  ~1e-11 K; the toolkit applies radiation implicitly at the face,
+  FiPy via an iterated face-gradient constraint.
+
+Scope: one-dimensional problems only; timings are environment-bound
+(the report embeds the environment).  The comparison establishes
+discretisation equivalence where schemes match, and quantifies the
+toolkit's measured advantages where they do not (time accuracy,
+built-in nonlinear/radiation handling, transient throughput).
+`tests/benchmarks/test_fipy_comparison.py` guards a coarse subset
+when FiPy is installed (skipped in CI).
+
+### 6.13 Application study: cold-plate flow sweep and duty cycling
+
+`examples/cold_plate_parametric_study.py` extends section 6.8 from a
+single design point into the questions a designer asks.  The flat
+h = 5000 W/(m2 K) is replaced by a channel correlation for an assumed
+wide-shallow water channel under the plate (80 mm wide x 4 mm high,
+Dh = 7.62 mm, 25 degC properties): laminar constant-flux Nu = 5.38
+below Re = 2300, Gnielinski above Re = 3000 (linear blend between),
+with the streamwise bulk-temperature rise P/(mdot cp) applied to the
+convection-boundary temperature.  Production resolution is the
+48 x 32 x 4 grid validated in section 6.8; transients use backward
+Euler at dt = 0.25 s so duty switches land on step boundaries.
+
+Steady sweep at 540 W:
+
+| flow [L/min] | Re | Nu | h [W/(m2 K)] | bulk rise [K] | T_peak [degC] |
+|---|---|---|---|---|---|
+| 1 | 445 | 5.4 | 429 | 7.77 | 189.09 |
+| 2 | 889 | 5.4 | 429 | 3.89 | 187.03 |
+| 4 | 1778 | 5.4 | 429 | 1.94 | 185.99 |
+| 8 | 3556 | 26.4 | 2107 | 0.97 | 79.23 |
+| 16 | 7113 | 54.8 | 4368 | 0.49 | 62.91 |
+
+The correlation reaches the section 6.8 value h = 5000 at about
+18 L/min in this channel.  Uncertainty at 8 L/min: k +/-10% moves
+the peak by +2.68/-2.23 K, h -/+25% by +9.57/-5.94 K (film-dominated,
+asymmetric), worst corner +12.38 K (91.60 degC).  Duty-cycle
+transients at 8 L/min (600 s): the continuous step settles exactly
+on the steady value (79.23 degC, an internal check); 50% cycling at
+20 s period swings 35.09 K with peak 69.72 degC and mean 52.32 degC
+(the half-power steady value, as linearity requires), at 120 s
+period it swings 53.20 K peaking at 78.74 degC, and the worst
+uncertainty corner under the fast cycle peaks at 77.36 degC.
+Design reading: in this channel sizing the laminar regime cannot
+remove 540 W at any acceptable temperature (peak > 185 degC); the
+first turbulent point brings the peak to ~79 degC, beyond which
+returns diminish (h ~ flow^0.8, bulk rise ~ 1/flow); fast duty
+cycling is filtered by the plate capacitance (peak below the
+continuous peak), slow cycling is not, so interface sizing must
+use the cycle peak, not the mean.  Scope: uniform-h film model in
+the Dietl & Vasel pre-design treatment, assumed channel geometry,
+bulk rise evaluated at cycle-mean power for duty cases; no
+maldistribution, two-phase or flow coupling.  Run it with
+`PYTHONPATH=src MPLBACKEND=Agg python examples/cold_plate_parametric_study.py`;
+`tests/verification/test_cold_plate_parametric.py` guards the
+orderings at coarse resolution.
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with

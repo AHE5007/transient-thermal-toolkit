@@ -1,0 +1,14 @@
+case,flow_l_min,h_W_m2K,t_peak_C,note
+steady,1.0,428.6,189.094,continuous
+steady,2.0,428.6,187.025,continuous
+steady,4.0,428.6,185.991,continuous
+steady,8.0,2106.8,79.227,continuous
+steady,16.0,4368.2,62.910,continuous
+steady_U,k -10%,,,81.910
+steady_U,k +10%,,,76.995
+steady_U,h -25%,,,88.800
+steady_U,h +25%,,,73.283
+steady_U,worst corner (k -10%, h -25%),,,91.604
+transient,duty 50%, period 20 s,,,69.721
+transient,duty 50%, period 120 s,,,78.735
+transient,worst_corner_duty20,,,77.365

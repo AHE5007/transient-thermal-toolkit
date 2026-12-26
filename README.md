@@ -197,11 +197,22 @@ graded and curved meshes, and on a 3-D Cartesian cube (VERIFICATION.md
 §6.10). An experimental validation case
 (`examples/mortar_sphere_validation.py`, VERIFICATION.md §6.4) reproduces
 the published cooling curves of two mortar spheres to within
-0.10/0.47 degC RMSE. An application case study
+0.10/0.47 degC RMSE. A second validation
+(`examples/validation_rod_wind_tunnel.py`, VERIFICATION.md §6.11)
+predicts thermocouple histories along a wind-tunnel-heated aluminium
+rod with no fitted parameters (published density/specific heat,
+handbook-conductivity band, Churchill-Bernstein film coefficient,
+measured hot-end history imposed): worst nominal RMSE 2.9 degC on
+an 82 K transient, with at least 96% of points inside the a-priori
+uncertainty envelope. An application case study
 (`examples/electronics_cold_plate.py`, VERIFICATION.md §6.8) applies the
 toolkit to a liquid-cooled power-electronics cold plate with literature
 data, a three-grid GCI mesh study, global energy-balance closure at
-solver precision, and k/h (±%) sensitivity. `docs/theory.md` describes the discretisation, and
+solver precision, and k/h (±%) sensitivity. A parametric companion study
+(`examples/cold_plate_parametric_study.py`, VERIFICATION.md §6.13)
+replaces the flat film coefficient with a channel-correlation h(Q)
+(exposing a laminar-to-turbulent design cliff), adds streamwise
+coolant warming, duty-cycle transients and focused uncertainty corners. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
 ## Publication plans
@@ -218,13 +229,13 @@ software release. Metadata live in the repository-root `CITATION.cff`
 the default branch); the intended form is:
 
 > Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
-> (Version 0.3.3) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+> (Version 0.3.4) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
 
 ```bibtex
 @software{ekrami2026tat,
   author    = {Ekrami, Amir H.},
   title     = {{Transient Thermal Analysis Toolkit (tat)}},
-  version   = {0.3.3},
+  version   = {0.3.4},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
@@ -239,7 +250,7 @@ the default branch); the intended form is:
 2. In Zenodo, open the **GitHub** page (user menu) and switch on the
    webhook for `AHE5007/transient-thermal-toolkit`. Release metadata
    are taken from `.zenodo.json` in the repository root.
-3. Publish a GitHub release (tag, e.g. `v0.3.3`): Zenodo archives the
+3. Publish a GitHub release (tag, e.g. `v0.3.4`): Zenodo archives the
    source automatically and mints a version DOI for that release plus
    an all-versions concept DOI.
 4. Paste the concept DOI into the `identifiers` field of
@@ -288,7 +299,7 @@ Headline limitations (full list: USER_GUIDE §20, `docs/theory.md` §8):
 ```bash
 uv sync --extra visualization      # create .venv with runtime deps + matplotlib
 uv sync --extra visualization --dev  # also pytest and ruff (the dev group)
-uv run pytest -q                    # 660 tests passed, 1 skipped
+uv run pytest -q                    # 669 tests passed, 1 skipped
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```

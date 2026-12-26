@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.3 · Python ≥ 3.10 · MIT licence
+Version 0.3.4 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -160,7 +160,35 @@ layout change affects the exact shape arguments and the slicing helpers.
 
 ---
 
-### 0.4 What changed in 0.3.3
+### 0.4 What changed in 0.3.4
+
+Journal-targeted additions on top of 0.3.3 (see
+`docs/JOURNAL_REVIEW.md` for the venue analysis behind them):
+
+- **Second experimental validation** (§6.11): thermocouple histories
+  along an aluminium rod in a wind tunnel (Tomanek & Stutts,
+  Mendeley Data doi:10.17632/sbcf36976g.1) predicted with no fitted
+  parameters — published rho/cp, a handbook-conductivity band and a
+  Churchill-Bernstein film coefficient, with the measured hot-end
+  history imposed and five downstream sensors predicted (worst
+  nominal RMSE 2.9 degC, >=96% envelope coverage).
+- **Measured head-to-head benchmark vs FiPy** (§6.12): three
+  exact-reference problems (transient Fourier, steady k(T),
+  steady radiation boundary) showing identical errors to FiPy's
+  backward-Euler discretisation and second-order convergence of
+  the toolkit's Crank-Nicolson path.  The benchmark uses direct LU
+  solves on the FiPy side, after finding FiPy's default iterative
+  tolerance stagnates steady errors well above discretisation
+  level (documented in the benchmark).
+- **Parametric cold-plate study** (§6.13): the §6.8 application
+  extended to a correlation-based h(Q) under an assumed channel
+  geometry, exposing a laminar-to-turbulent design cliff at
+  540 W, plus uncertainty corners and duty-cycle transients.
+- Test suite grows to 669 tests (1 skipped).
+
+---
+
+### 0.5 What changed in 0.3.3
 
 The journal-readiness programme: nonlinear-solver capability,
 verification depth, and documentation honesty.  No public API was
@@ -188,13 +216,15 @@ removed; nonlinear solves change default path (below).
 - **Verification breadth**: a manufactured-solutions suite across
   2-D/3-D Cartesian, graded, axisymmetric, cylindrical and
   spherical geometries (VERIFICATION.md §6.10), an experimental
-  validation against published mortar-sphere cooling data (§6.4),
+  validations against published mortar-sphere cooling data (§6.4)
+  and a no-fitted-parameter wind-tunnel rod dataset (§6.11),
   and an analysis of the adaptive BE-CN indicator showing it is a
   heuristic controller - conservative for Crank-Nicolson at
   resolved steps, not an error bound (§6.9).
 - **Studies**: a three-grid GCI study on NAFEMS T4 (§6.7) and an
   electronics cold-plate application case with energy-balance
-  closure and sensitivities (§6.8).
+  closure and sensitivities (§6.8), extended by a correlation-based
+flow-sweep and duty-cycle parametric study (§6.13).
 - **Performance**: matrix assembly reuses cached CSR sparsity
   patterns per control volume (roughly 5x faster assembly;
   bit-identical matrices), and the internal `models.py` drivers were
@@ -236,7 +266,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 660 tests
+uv run pytest -q                       # 669 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -272,7 +302,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.3
+print(tat.__version__)                     # 0.3.4
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -289,7 +319,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.3` followed by a temperature range that has relaxed
+Expected output: `0.3.4` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 
@@ -2039,7 +2069,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 660 passed
+python -m pytest -q          # 669 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -2423,7 +2453,7 @@ mesh-independent in 3-D (VERIFICATION.md §6.6).
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 660 tests, ~160 s
+python -m pytest -q                      # 669 tests, ~170 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
