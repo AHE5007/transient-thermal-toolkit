@@ -27,6 +27,13 @@ welcomes "adaptations of moderate extensions of available methods" and
 experimental results supporting the numerics — i.e. it does not demand a
 new discretisation, but it does demand results.
 
+> **Implementation status (2026-12-26).** The P0 additions A1-A3 are
+> implemented: second experimental validation (VERIFICATION.md 6.11),
+> measured FiPy head-to-head (6.12), parametric cold-plate study
+> (6.13) — each with guard tests (suite now 669 passed, 1 skipped).
+> A4 (Zenodo DOI) is prepared and awaiting the account-side webhook
+> plus release publication; see the A4 note in section 5.1.
+
 ## 2. What each journal actually wants (publisher-stated)
 
 ### 2.1 *Numerical Heat Transfer, Part A: Applications* (Taylor & Francis)
@@ -99,8 +106,8 @@ APC, Open Select OA is optional for a fee.
 
 ## 3. Current assets (fresh inventory, v0.3.3)
 
-- Code: `src/tat` ≈ 6,900 lines; tests ≈ 12,300 lines, **661 collected
-  (660 passed, 1 skipped)**; 14 example scripts ≈ 4,300 lines. Ruff-clean,
+- Code: `src/tat` ≈ 6,900 lines; tests ≈ 12,500 lines, **670 collected
+  (669 passed, 1 skipped)**; 17 example scripts ≈ 5,500 lines. Ruff-clean,
   no TODO/FIXME markers. CI: Ubuntu ×4 Python versions + Windows (+ macOS
   leg) on every push.
 - Discretisation/solver stack: structured-grid finite volumes (Cartesian,
