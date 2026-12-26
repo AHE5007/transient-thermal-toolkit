@@ -589,6 +589,51 @@ unreported alloy grade entering through k.  Run it with
 `tests/verification/test_experimental_validation_rod.py` guards the
 reproduction at coarse resolution.
 
+### 6.12 Head-to-head benchmark against FiPy
+
+`examples/benchmark_fipy_comparison.py` solves three problems with
+independent exact solutions using this toolkit and FiPy 4.0.3 on
+identical grids (N = 10-160 cells), reporting L2 error at cell
+centres and wall time: (P1) transient linear conduction (Fourier
+series), (P2) steady k(T) = k0 (1 + beta (T - T0)) (Kirchhoff
+transform), (P3) steady conduction with a radiating face (analytic
+flux balance).  Configuration notes, because they matter more than
+the raw numbers: FiPy's standard transient mode is backward Euler,
+so the toolkit is reported both as BE and as CN (theta = 0.5 with
+Rannacher startup); all FiPy solves use its direct LU solver,
+matching the toolkit's direct sparse solves — with FiPy's default
+iterative solver at default tolerance the P2/P3 errors stagnate far
+above discretisation error (verified by switching solvers), which
+would have measured solver tolerance rather than the discretisation.
+
+Findings (full tables and timings in
+`results/benchmark_fipy_comparison/report.txt`):
+
+- P1: with BE on both sides the errors agree to all printed digits
+  at every grid (identical finite-volume discretisation — a mutual
+  cross-code check).  The toolkit's CN configuration keeps observed
+  order 2.00 down to 8.4e-6 at N = 160, while BE (either code) bends
+  to an apparent order 0.56 at the finest grid as the temporal-error
+  floor (5.3e-5) dominates.  For the fixed 2000-step runs the
+  toolkit took ~0.55 s against FiPy's ~12 s (per-step equation
+  assembly overhead in this FiPy version/configuration; indicative
+  only, single machine).
+- P2: both codes are second order (observed 2.00 toolkit, 1.99
+  FiPy); finest-grid errors 7.7e-4 K (toolkit, native
+  CallableProperty + Newton) vs 8.8e-4 K (FiPy coefficient-update
+  sweeps).
+- P3: the exact profile is linear and both codes reproduce it to
+  ~1e-11 K; the toolkit applies radiation implicitly at the face,
+  FiPy via an iterated face-gradient constraint.
+
+Scope: one-dimensional problems only; timings are environment-bound
+(the report embeds the environment).  The comparison establishes
+discretisation equivalence where schemes match, and quantifies the
+toolkit's measured advantages where they do not (time accuracy,
+built-in nonlinear/radiation handling, transient throughput).
+`tests/benchmarks/test_fipy_comparison.py` guards a coarse subset
+when FiPy is installed (skipped in CI).
+
 ## 7. What is not covered
 
 - No Jacobian-free Newton-Krylov path: duck-typed boundary conditions with
