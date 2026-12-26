@@ -30,7 +30,7 @@ new discretisation, but it does demand results.
 > **Implementation status (2026-12-26).** The P0 additions A1-A3 are
 > implemented: second experimental validation (VERIFICATION.md 6.11),
 > measured FiPy head-to-head (6.12), parametric cold-plate study
-> (6.13) — each with guard tests (suite now 669 passed, 1 skipped).
+> (6.13) — each with guard tests (suite now 671 passed, 1 skipped).
 > A4 (Zenodo DOI) is prepared and awaiting the account-side webhook
 > plus release publication; see the A4 note in section 5.1.
 > This branch is released as v0.3.4 (the earlier v0.3.3 draft
