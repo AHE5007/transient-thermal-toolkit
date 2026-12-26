@@ -460,6 +460,56 @@ def test_advance_rejects_an_unstable_explicit_step():
         problem.advance(np.linspace(0.0, 5.0e6, 6), initial_temperature=300.0, theta=0.0)
 
 
+def test_advance_rechecks_stability_when_the_step_grows():
+    # The guard uses each interval's own dt: a stable first interval does
+    # not licence an unstable second one.
+    cv = slab(nx=10)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            PrescribedTemperature(0, "lower", 400.0),
+            PrescribedTemperature(0, "upper", 300.0),
+        ],
+    )
+
+    stable = problem.advance([0.0, 1.0e-3], initial_temperature=300.0, theta=0.0)
+    assert np.all(np.isfinite(stable.final_temperature))
+
+    with pytest.raises(ValueError, match="explicit stability"):
+        problem.advance(
+            [0.0, 1.0e-3, 1.0e-3 + 5.0e6], initial_temperature=300.0, theta=0.0
+        )
+
+
+def test_advance_rechecks_stability_when_the_operator_changes():
+    # The guard uses the operator at the old level: a film coefficient
+    # ramp that grows the boundary-cell diagonal past C/dt mid-run must
+    # trip the check even though the step size never changes.
+    cv = slab(nx=10)
+    problem = ConductionProblem(
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=[
+            Convection(0, "lower", lambda t: 10.0 + 1.0e4 * t, 400.0),
+            Insulated(0, "upper"),
+        ],
+    )
+
+    # dt = 10 s is inside the limit while h = 10 W/(m2 K) ...
+    first = problem.advance([0.0, 10.0], initial_temperature=300.0, theta=0.0)
+    assert np.all(np.isfinite(first.final_temperature))
+
+    # ... but by the second interval h has ramped to ~1e5 W/(m2 K) and
+    # the same step is beyond the explicit limit.
+    with pytest.raises(ValueError, match="explicit stability"):
+        problem.advance([0.0, 10.0, 20.0], initial_temperature=300.0, theta=0.0)
+
+
 def test_advance_accepts_picard_controls_and_validates_them():
     from tat.properties import CallableProperty
 

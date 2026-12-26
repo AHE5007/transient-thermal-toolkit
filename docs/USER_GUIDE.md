@@ -266,7 +266,7 @@ python -m pip install pytest ruff
 ```bash
 uv sync --extra visualization          # runtime deps + matplotlib
 uv sync --extra visualization --dev    # also pytest and ruff
-uv run pytest -q                       # 669 tests
+uv run pytest -q                       # 671 tests
 uv run ruff check src tests examples
 uv run python examples/rod_1D.py
 ```
@@ -2069,7 +2069,7 @@ space/time refinement confirms second order (observed 1.9).
 ### 16.6 Full test suite
 
 ```bash
-python -m pytest -q          # 669 passed
+python -m pytest -q          # 671 passed
 ruff check src tests examples  # All checks passed
 ```
 
@@ -2453,7 +2453,7 @@ mesh-independent in 3-D (VERIFICATION.md §6.6).
 ```bash
 python -m pip install -e ".[visualization]" pytest ruff
 
-python -m pytest -q                      # 669 tests, ~170 s
+python -m pytest -q                      # 671 tests, ~170 s
 ruff check src tests examples            # lint
 
 # heavier checks, only if you touch the numerics:
