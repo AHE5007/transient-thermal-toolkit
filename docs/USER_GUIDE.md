@@ -1,6 +1,6 @@
 # Transient Thermal Analysis Toolkit (`tat`) — User Guide and API Reference
 
-Version 0.3.3 · Python ≥ 3.10 · MIT licence
+Version 0.3.4 · Python ≥ 3.10 · MIT licence
 
 ---
 
@@ -160,7 +160,35 @@ layout change affects the exact shape arguments and the slicing helpers.
 
 ---
 
-### 0.4 What changed in 0.3.3
+### 0.4 What changed in 0.3.4
+
+Journal-targeted additions on top of 0.3.3 (see
+`docs/JOURNAL_REVIEW.md` for the venue analysis behind them):
+
+- **Second experimental validation** (§6.11): thermocouple histories
+  along an aluminium rod in a wind tunnel (Tomanek & Stutts,
+  Mendeley Data doi:10.17632/sbcf36976g.1) predicted with no fitted
+  parameters — published rho/cp, a handbook-conductivity band and a
+  Churchill-Bernstein film coefficient, with the measured hot-end
+  history imposed and five downstream sensors predicted (worst
+  nominal RMSE 2.9 degC, >=96% envelope coverage).
+- **Measured head-to-head benchmark vs FiPy** (§6.12): three
+  exact-reference problems (transient Fourier, steady k(T),
+  steady radiation boundary) showing identical errors to FiPy's
+  backward-Euler discretisation and second-order convergence of
+  the toolkit's Crank-Nicolson path.  The benchmark uses direct LU
+  solves on the FiPy side, after finding FiPy's default iterative
+  tolerance stagnates steady errors well above discretisation
+  level (documented in the benchmark).
+- **Parametric cold-plate study** (§6.13): the §6.8 application
+  extended to a correlation-based h(Q) under an assumed channel
+  geometry, exposing a laminar-to-turbulent design cliff at
+  540 W, plus uncertainty corners and duty-cycle transients.
+- Test suite grows to 669 tests (1 skipped).
+
+---
+
+### 0.5 What changed in 0.3.3
 
 The journal-readiness programme: nonlinear-solver capability,
 verification depth, and documentation honesty.  No public API was
@@ -274,7 +302,7 @@ from tat.fvm.control_volume import ControlVolume
 from tat.models import ConductionProblem
 from tat.boundary_conditions import PrescribedTemperature
 
-print(tat.__version__)                     # 0.3.3
+print(tat.__version__)                     # 0.3.4
 
 cv = ControlVolume(CartesianMesh(bounds=((0.0, 0.1),), cells=(40,)))
 problem = ConductionProblem(
@@ -291,7 +319,7 @@ result = problem.solve(dt=1.0, n_steps=200, initial_temperature=300.0)
 print(result.final_temperature.min(), result.final_temperature.max())
 ```
 
-Expected output: `0.3.3` followed by a temperature range that has relaxed
+Expected output: `0.3.4` followed by a temperature range that has relaxed
 from 300 K towards the linear 300–400 K steady profile (the transient has
 not yet reached it — see §8.5 for `solve_steady`).
 

@@ -33,6 +33,8 @@ new discretisation, but it does demand results.
 > (6.13) — each with guard tests (suite now 669 passed, 1 skipped).
 > A4 (Zenodo DOI) is prepared and awaiting the account-side webhook
 > plus release publication; see the A4 note in section 5.1.
+> This branch is released as v0.3.4 (the earlier v0.3.3 draft
+> release was superseded before publication).
 
 ## 2. What each journal actually wants (publisher-stated)
 

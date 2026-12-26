@@ -229,13 +229,13 @@ software release. Metadata live in the repository-root `CITATION.cff`
 the default branch); the intended form is:
 
 > Ekrami, A. H. (2026). *Transient Thermal Analysis Toolkit (tat)*
-> (Version 0.3.3) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
+> (Version 0.3.4) [Software]. Zenodo. doi:10.5281/zenodo.XXXXXXX
 
 ```bibtex
 @software{ekrami2026tat,
   author    = {Ekrami, Amir H.},
   title     = {{Transient Thermal Analysis Toolkit (tat)}},
-  version   = {0.3.3},
+  version   = {0.3.4},
   year      = {2026},
   publisher = {Zenodo},
   doi       = {10.5281/zenodo.XXXXXXX},  % replace once minted
@@ -250,7 +250,7 @@ the default branch); the intended form is:
 2. In Zenodo, open the **GitHub** page (user menu) and switch on the
    webhook for `AHE5007/transient-thermal-toolkit`. Release metadata
    are taken from `.zenodo.json` in the repository root.
-3. Publish a GitHub release (tag, e.g. `v0.3.3`): Zenodo archives the
+3. Publish a GitHub release (tag, e.g. `v0.3.4`): Zenodo archives the
    source automatically and mints a version DOI for that release plus
    an all-versions concept DOI.
 4. Paste the concept DOI into the `identifiers` field of
