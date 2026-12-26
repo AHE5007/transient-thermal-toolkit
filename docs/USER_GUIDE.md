@@ -162,8 +162,7 @@ layout change affects the exact shape arguments and the slicing helpers.
 
 ### 0.4 What changed in 0.3.4
 
-Journal-targeted additions on top of 0.3.3 (see
-`docs/JOURNAL_REVIEW.md` for the venue analysis behind them):
+Journal-targeted additions on top of 0.3.3:
 
 - **Second experimental validation** (§6.11): thermocouple histories
   along an aluminium rod in a wind tunnel (Tomanek & Stutts,
@@ -231,8 +230,7 @@ flow-sweep and duty-cycle parametric study (§6.13).
   split into `drivers`/`nonlinear`/`adaptive` behind the same
   facade.
 - **Documentation**: §20 rewritten as an audited limitations list;
-  new `docs/COMPARISON.md` (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL)
-  and `docs/PUBLICATION.md` (venue paths).
+  new `docs/COMPARISON.md` (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL).
 
 ---
 
