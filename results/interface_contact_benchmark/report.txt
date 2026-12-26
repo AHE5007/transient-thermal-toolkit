@@ -1,0 +1,11 @@
+Composite slab with contact resistance at a material interface
+  length 0.1 m, interface at 0.04 m, k = 180/50 W/(m K), R_contact = 2.0e-04 m2 K/W
+  ends 450 K / 300 K; exact flux 92465.8 W/m2, interface jump 18.49 K
+
+  mesh      R_contact [m2 K/W]   max |T_num - T_exact| [K]
+  uniform   0.0e+00                6.821e-13
+  uniform   2.0e-04                6.821e-13
+  graded    0.0e+00                2.160e-12
+  graded    2.0e-04                1.137e-12
+
+The series-resistance face conductance reproduces the exact piecewise-linear profile at solver precision in all four combinations (VERIFICATION.md section 6.14).

@@ -44,3 +44,13 @@ def test_all_driver_methods_present():
         "from_material",
     ):
         assert callable(getattr(ConductionProblem, name))
+
+
+def test_gci_submodule_is_public():
+    import tat.gci as gci_module
+
+    assert tat.gci is gci_module
+    assert "gci" in tat.__all__
+    assert callable(tat.gci.grid_convergence_index)
+    assert callable(tat.gci.observed_order)
+    assert callable(tat.gci.richardson_extrapolation)
