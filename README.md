@@ -215,12 +215,6 @@ replaces the flat film coefficient with a channel-correlation h(Q)
 coolant warming, duty-cycle transients and focused uncertainty corners. `docs/theory.md` describes the discretisation, and
 `VERIFICATION.md` §8 lists the 0.3.1 corrections to the discretisation.
 
-## Publication plans
-
-Venue assessment (IJHMT path vs. the software journals), mapped
-against the current verification assets: see
-[`docs/PUBLICATION.md`](docs/PUBLICATION.md).
-
 ## How to cite
 
 If you use the toolkit in your research, please cite the archived

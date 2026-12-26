@@ -658,7 +658,7 @@ blockquote {
 </section>
 <section id="what-changed-in-0.3.4" class="level3">
 <h3>0.4 What changed in 0.3.4</h3>
-<p>Journal-targeted additions on top of 0.3.3 (see <code>docs/JOURNAL_REVIEW.md</code> for the venue analysis behind them):</p>
+<p>Journal-targeted additions on top of 0.3.3:</p>
 <ul>
 <li><strong>Second experimental validation</strong> (§6.11): thermocouple histories along an aluminium rod in a wind tunnel (Tomanek &amp; Stutts, Mendeley Data doi:10.17632/sbcf36976g.1) predicted with no fitted parameters — published rho/cp, a handbook-conductivity band and a Churchill-Bernstein film coefficient, with the measured hot-end history imposed and five downstream sensors predicted (worst nominal RMSE 2.9 degC, &gt;=96% envelope coverage).</li>
 <li><strong>Measured head-to-head benchmark vs FiPy</strong> (§6.12): three exact-reference problems (transient Fourier, steady k(T), steady radiation boundary) showing identical errors to FiPy’s backward-Euler discretisation and second-order convergence of the toolkit’s Crank-Nicolson path. The benchmark uses direct LU solves on the FiPy side, after finding FiPy’s default iterative tolerance stagnates steady errors well above discretisation level (documented in the benchmark).</li>
@@ -677,7 +677,7 @@ blockquote {
 <li><strong>Verification breadth</strong>: a manufactured-solutions suite across 2-D/3-D Cartesian, graded, axisymmetric, cylindrical and spherical geometries (VERIFICATION.md §6.10), an experimental validations against published mortar-sphere cooling data (<a class="xref" href="#a-named-material-material-and-from_material">§6.4</a>) and a no-fitted-parameter wind-tunnel rod dataset (§6.11), and an analysis of the adaptive BE-CN indicator showing it is a heuristic controller - conservative for Crank-Nicolson at resolved steps, not an error bound (§6.9).</li>
 <li><strong>Studies</strong>: a three-grid GCI study on NAFEMS T4 (§6.7) and an electronics cold-plate application case with energy-balance closure and sensitivities (§6.8), extended by a correlation-based flow-sweep and duty-cycle parametric study (§6.13).</li>
 <li><strong>Performance</strong>: matrix assembly reuses cached CSR sparsity patterns per control volume (roughly 5x faster assembly; bit-identical matrices), and the internal <code>models.py</code> drivers were split into <code>drivers</code>/<code>nonlinear</code>/<code>adaptive</code> behind the same facade.</li>
-<li><strong>Documentation</strong>: <a class="xref" href="#scope-limitations-and-honest-non-goals">§20</a> rewritten as an audited limitations list; new <code>docs/COMPARISON.md</code> (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL) and <code>docs/PUBLICATION.md</code> (venue paths).</li>
+<li><strong>Documentation</strong>: <a class="xref" href="#scope-limitations-and-honest-non-goals">§20</a> rewritten as an audited limitations list; new <code>docs/COMPARISON.md</code> (vs FiPy/OpenFOAM/FEniCSx/MOOSE/COMSOL).</li>
 </ul>
 <hr />
 </section>
