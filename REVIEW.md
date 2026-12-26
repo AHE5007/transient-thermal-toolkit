@@ -21,10 +21,6 @@ Baseline: `python -m pytest -q` → **484 passed, 1 skipped**.
 > summaries.  The findings below are kept unchanged as the historical
 > record of the review.
 
-**Publication planning** lives in `docs/JOURNAL_REVIEW.md` (journal
-fit, current at v0.3.4) and `docs/PUBLICATION.md` (venue strategy);
-this file is the v0.3.0 code-review record.
-
 ---
 
 ## Summary

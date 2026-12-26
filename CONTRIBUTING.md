@@ -47,8 +47,7 @@ Without `uv`, the equivalent is `pip install -e ".[visualization]" pytest ruff`
 - `VERIFICATION.md` records the verification evidence (manufactured
   solutions, benchmarks, experimental validations) section by section.
 - Historical reviews live in `REVIEW.md` (code review at v0.3.0, kept
-  for the record) and `docs/JOURNAL_REVIEW.md` (journal-fit assessment,
-  the current publication-planning document).
+  for the record).
 
 ## Releases and DOIs
 
