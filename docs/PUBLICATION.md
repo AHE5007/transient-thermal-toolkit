@@ -101,6 +101,16 @@ quantified in `VERIFICATION.md` / `docs/theory.md`, are:
   software contribution. Viable only with the methods framing
   above plus a strengthened application study.
 
+## Numerical Heat Transfer and Heat Transfer Engineering
+
+A fresh fit-check for Taylor & Francis's *Numerical Heat Transfer* Parts A/B
+and *Heat Transfer Engineering* is in `docs/JOURNAL_REVIEW.md`. Headline:
+NHT-A (Applications) is the most reachable journal home for this asset mix
+after JOSS — its scope accepts moderate extensions of existing methods with
+experimental support — provided the application study is strengthened and a
+predictive (independent-property) validation is added. NHT-B needs a theory
+upgrade first; HTE only as an engineering case-study spin-off.
+
 ## Recommended sequence
 
 1. **Mint the DOI first** (Zenodo webhook + GitHub release; see
