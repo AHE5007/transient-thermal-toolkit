@@ -188,7 +188,8 @@ removed; nonlinear solves change default path (below).
 - **Verification breadth**: a manufactured-solutions suite across
   2-D/3-D Cartesian, graded, axisymmetric, cylindrical and
   spherical geometries (VERIFICATION.md §6.10), an experimental
-  validation against published mortar-sphere cooling data (§6.4),
+  validations against published mortar-sphere cooling data (§6.4)
+  and a no-fitted-parameter wind-tunnel rod dataset (§6.11),
   and an analysis of the adaptive BE-CN indicator showing it is a
   heuristic controller - conservative for Crank-Nicolson at
   resolved steps, not an error bound (§6.9).
