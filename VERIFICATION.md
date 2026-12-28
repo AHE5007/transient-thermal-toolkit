@@ -134,7 +134,7 @@ First order for backward Euler, second order for Crank-Nicolson.
 The cases above compare the solver with solutions derived in this
 repository. The two tests below are standard **NAFEMS** benchmarks with
 reference values published by a third party (Cameron, Casey & Simpson,
-*NAFEMS Benchmark Tests for Thermal Analysis*, 1986; P18 summary). They
+*NAFEMS Benchmark Tests for Thermal Analysis*, 1986; P16). They
 are the cases commercial codes are verified against.
 
 ### 6.1 NAFEMS T3 — 1D transient conduction, sinusoidal boundary
