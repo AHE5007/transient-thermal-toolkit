@@ -7,7 +7,7 @@ producing.  That makes them a check on the whole assembly, not just on the
 numerics we chose.
 
 Two NAFEMS benchmark tests are used (Cameron, Casey & Simpson, *NAFEMS
-Benchmark Tests for Thermal Analysis*, 1986; also published as P18):
+Benchmark Tests for Thermal Analysis*, 1986; also published as P16):
 
 * **T3** - one-dimensional transient conduction in a bar with a sinusoidal
   boundary temperature.  Reference: T = 36.6 degC at x = 0.08 m, t = 32 s.
