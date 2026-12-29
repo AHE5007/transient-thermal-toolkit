@@ -686,14 +686,26 @@ class _DriverMixin:
                 capacitance_old / dt if not specific_heat_dependent else None
             )
 
+            # The explicit half of the theta scheme must use the operator
+            # assembled at the OLD field, K(T_old): using K at the
+            # new-level guess instead (as this driver previously did)
+            # makes the scheme only first-order in time for k(T) at any
+            # theta < 1, however exactly the nonlinear iteration
+            # converges.  phi_old is constant during the step, so it
+            # enters the Picard right-hand side and the Newton residual
+            # but not the Jacobian.  This mirrors _advance_picard_steps.
+            phi_old = None
+            if theta < 1.0:
+                conduction_old, source_old = assemble_at(old_field)
+                phi_old = conduction_old @ old - source_old
+                if theta < 0.5:
+                    _check_theta_step_stability(
+                        capacitance_old, conduction_old, theta, dt
+                    )
+
             def picard_sweep(flat_guess):
                 field = flat_guess.reshape(self.cv.shape)
                 conduction, source = assemble_at(field)
-
-                if theta < 0.5:
-                    _check_theta_step_stability(
-                        capacitance_old, conduction, theta, dt
-                    )
 
                 storage = (
                     storage_constant
@@ -703,12 +715,10 @@ class _DriverMixin:
                     )
                 )
 
-                rhs = storage * old
+                rhs = storage * old + theta * source
 
                 if theta < 1.0:
-                    rhs = rhs - (1.0 - theta) * (conduction @ old)
-
-                rhs = rhs + source
+                    rhs = rhs - (1.0 - theta) * phi_old
 
                 matrix = (
                     theta * conduction + diags(storage, format="csr")
@@ -731,16 +741,14 @@ class _DriverMixin:
                         flat.reshape(self.cv.shape), old_field, dt, density_volume
                     ) + theta * (conduction @ flat - source)
                     if theta < 1.0:
-                        value = value + (1.0 - theta) * (conduction @ old - source)
+                        value = value + (1.0 - theta) * phi_old
                     return value
 
                 def jacobian(flat):
                     field = flat.reshape(self.cv.shape)
+                    # phi_old does not depend on the new level, so the
+                    # explicit half contributes nothing to d(residual)/dT.
                     value = theta * self._flux_jacobian(field)
-                    if theta < 1.0:
-                        value = value + (1.0 - theta) * self._flux_jacobian(
-                            field, reference=old_field
-                        )
                     value = value + diags(
                         self._storage_jacobian_diagonal(
                             field, dt, density_volume
