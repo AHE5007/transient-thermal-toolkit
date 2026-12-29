@@ -32,6 +32,7 @@ from tat.fvm.face_flux import (
 from tat.fvm.solver import (
     TransientTimeSeriesResult,
     _resolve_snapshot_steps,
+    _warn_unconverged_steps,
     solve_transient_conduction_steps,
 )
 from tat.nonlinear import (
@@ -813,6 +814,8 @@ class _DriverMixin:
         if snapshot_steps is not None:
             stored = temperatures[snapshot_steps]
 
+        _warn_unconverged_steps(converged, "Nonlinear transient solve (solve)")
+
         return TransientTimeSeriesResult(
             times=t0 + dt * np.arange(n_steps + 1),
             temperatures=stored,
@@ -1158,6 +1161,11 @@ class _DriverMixin:
             temperatures[step + 1] = solution.reshape(self.cv.shape)
             conduction_old, source_old = conduction, source
 
+        if solver_name != "direct":
+            _warn_unconverged_steps(
+                converged, f"Iterative transient solve ({solver_name}, advance)"
+            )
+
         return TransientTimeSeriesResult(
             times=times,
             temperatures=temperatures,
@@ -1499,6 +1507,10 @@ class _DriverMixin:
             iterations[step] = step_iterations
             converged[step] = step_converged
             conduction_old, source_old = assemble_at(temperature, time)
+
+        _warn_unconverged_steps(
+            converged, "Nonlinear transient solve (advance)"
+        )
 
         return TransientTimeSeriesResult(
             times=times,

@@ -1,4 +1,5 @@
 
+import warnings
 from dataclasses import dataclass
 from numbers import Real
 
@@ -24,6 +25,33 @@ from tat.solvers import (
 from tat.solvers.linear import default_permc_spec
 
 _ITERATIVE_METHODS = frozenset({"cg", "gmres", "bicgstab", "minres"})
+
+
+def _warn_unconverged_steps(converged, context: str) -> None:
+    """Warn (once per run) when a multi-step driver recorded failures.
+
+    The per-step ``converged`` array remains the machine-readable record;
+    this warning makes an unconverged run visible to a caller who only
+    inspects temperatures, instead of silently propagating the
+    unconverged iterate into every later step.
+    """
+    if converged is None:
+        return
+    converged = np.asarray(converged, dtype=bool)
+    failed = np.flatnonzero(~converged)
+    if failed.size == 0:
+        return
+    shown = ", ".join(str(int(step) + 1) for step in failed[:10])
+    if failed.size > 10:
+        shown += ", …"
+    warnings.warn(
+        f"{context}: {failed.size} of {converged.size} step(s) did not "
+        f"converge (1-based steps: {shown}). The returned temperatures "
+        "include unconverged steps; see result.converged. Increase the "
+        "iteration limit or relax the tolerance and re-run.",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 @dataclass
@@ -235,6 +263,11 @@ def solve_transient_conduction_steps(
     ``callback``, if given, is called after every accepted step as
     ``callback(step, time, temperature)`` with the 1-based step number,
     the time at the new level and a copy of the new temperature field.
+
+    With an iterative solver, if any step fails to converge the run
+    still completes (the unconverged iterate is propagated, exactly as
+    recorded in ``converged``) but a ``UserWarning`` summarising the
+    failed steps is issued at the end.
     """
     if isinstance(n_steps, (bool, np.bool_)) or not isinstance(
         n_steps, (int, np.integer)
@@ -658,6 +691,10 @@ def _solve_iterative_steps(
 
         if callback is not None:
             callback(step + 1, t0 + dt * (step + 1), np.array(current, copy=True))
+
+    _warn_unconverged_steps(
+        converged, f"Iterative transient solve ({solver_name})"
+    )
 
     return TransientTimeSeriesResult(
         times=t0 + dt * np.arange(n_steps + 1),
