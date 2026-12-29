@@ -158,9 +158,22 @@ def test_conduction_problem_from_material():
     assert temperature[0] > temperature[-1]
 
     # A constant material gives the same result as the direct constructor.
+    # (Both need boundary conditions: a BC-free steady problem is the
+    # singular pure-Neumann operator and now raises, instead of silently
+    # returning the zero field it used to get from the LU solve.)
     constant = Material(conductivity=15.0, density=7800.0, specific_heat=500.0)
-    a = ConductionProblem.from_material(cv, constant).solve_steady()
+    boundary_conditions = [
+        PrescribedTemperature(0, "lower", 400.0),
+        PrescribedTemperature(0, "upper", 300.0),
+    ]
+    a = ConductionProblem.from_material(
+        cv, constant, boundary_conditions
+    ).solve_steady()
     b = ConductionProblem(
-        cv, conductivity=15.0, density=7800.0, specific_heat=500.0
+        cv,
+        conductivity=15.0,
+        density=7800.0,
+        specific_heat=500.0,
+        boundary_conditions=boundary_conditions,
     ).solve_steady()
     np.testing.assert_allclose(a, b)
