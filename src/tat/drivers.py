@@ -32,6 +32,7 @@ from tat.fvm.face_flux import (
 from tat.fvm.solver import (
     TransientTimeSeriesResult,
     _resolve_snapshot_steps,
+    _warn_unconverged_steps,
     solve_transient_conduction_steps,
 )
 from tat.nonlinear import (
@@ -51,7 +52,7 @@ from tat.solvers import (
     solve_iterative,
     solve_sparse_direct,
 )
-from tat.solvers.linear import default_permc_spec
+from tat.solvers.linear import default_permc_spec, validate_permc_spec
 
 
 def evaluate_source(source, cv: ControlVolume, time: float) -> np.ndarray:
@@ -441,6 +442,7 @@ class _DriverMixin:
         solver_name, options = _validate_linear_solver_choice(
             linear_solver, solver_options
         )
+        validate_permc_spec(permc_spec)
 
         if self._needs_nonlinear():
             method = self._resolve_nonlinear_method(
@@ -494,6 +496,7 @@ class _DriverMixin:
         """
         nonlinear_solver = options.pop("nonlinear_solver", "auto")
         _validate_nonlinear_solver(nonlinear_solver)
+        validate_permc_spec(options.get("permc_spec"))
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_density()
 
@@ -686,14 +689,26 @@ class _DriverMixin:
                 capacitance_old / dt if not specific_heat_dependent else None
             )
 
+            # The explicit half of the theta scheme must use the operator
+            # assembled at the OLD field, K(T_old): using K at the
+            # new-level guess instead (as this driver previously did)
+            # makes the scheme only first-order in time for k(T) at any
+            # theta < 1, however exactly the nonlinear iteration
+            # converges.  phi_old is constant during the step, so it
+            # enters the Picard right-hand side and the Newton residual
+            # but not the Jacobian.  This mirrors _advance_picard_steps.
+            phi_old = None
+            if theta < 1.0:
+                conduction_old, source_old = assemble_at(old_field)
+                phi_old = conduction_old @ old - source_old
+                if theta < 0.5:
+                    _check_theta_step_stability(
+                        capacitance_old, conduction_old, theta, dt
+                    )
+
             def picard_sweep(flat_guess):
                 field = flat_guess.reshape(self.cv.shape)
                 conduction, source = assemble_at(field)
-
-                if theta < 0.5:
-                    _check_theta_step_stability(
-                        capacitance_old, conduction, theta, dt
-                    )
 
                 storage = (
                     storage_constant
@@ -703,12 +718,10 @@ class _DriverMixin:
                     )
                 )
 
-                rhs = storage * old
+                rhs = storage * old + theta * source
 
                 if theta < 1.0:
-                    rhs = rhs - (1.0 - theta) * (conduction @ old)
-
-                rhs = rhs + source
+                    rhs = rhs - (1.0 - theta) * phi_old
 
                 matrix = (
                     theta * conduction + diags(storage, format="csr")
@@ -731,16 +744,14 @@ class _DriverMixin:
                         flat.reshape(self.cv.shape), old_field, dt, density_volume
                     ) + theta * (conduction @ flat - source)
                     if theta < 1.0:
-                        value = value + (1.0 - theta) * (conduction @ old - source)
+                        value = value + (1.0 - theta) * phi_old
                     return value
 
                 def jacobian(flat):
                     field = flat.reshape(self.cv.shape)
+                    # phi_old does not depend on the new level, so the
+                    # explicit half contributes nothing to d(residual)/dT.
                     value = theta * self._flux_jacobian(field)
-                    if theta < 1.0:
-                        value = value + (1.0 - theta) * self._flux_jacobian(
-                            field, reference=old_field
-                        )
                     value = value + diags(
                         self._storage_jacobian_diagonal(
                             field, dt, density_volume
@@ -804,6 +815,8 @@ class _DriverMixin:
         stored = temperatures
         if snapshot_steps is not None:
             stored = temperatures[snapshot_steps]
+
+        _warn_unconverged_steps(converged, "Nonlinear transient solve (solve)")
 
         return TransientTimeSeriesResult(
             times=t0 + dt * np.arange(n_steps + 1),
@@ -923,6 +936,15 @@ class _DriverMixin:
             raise ValueError("theta must lie in [0, 1].")
 
         theta = float(theta)
+        # Shared solver-choice validation for every advance() path
+        # (linear, nonlinear and Rannacher segments): an unknown solver
+        # name, solver_options passed to the direct solver, or an
+        # unknown permc_spec must raise here rather than be silently
+        # ignored or surface as a raw SciPy error mid-run.
+        linear_solver, solver_options = _validate_linear_solver_choice(
+            linear_solver, solver_options
+        )
+        validate_permc_spec(permc_spec)
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_density()
         _validate_picard_options(picard_tolerance, picard_max_iterations)
@@ -1150,6 +1172,11 @@ class _DriverMixin:
             temperatures[step + 1] = solution.reshape(self.cv.shape)
             conduction_old, source_old = conduction, source
 
+        if solver_name != "direct":
+            _warn_unconverged_steps(
+                converged, f"Iterative transient solve ({solver_name}, advance)"
+            )
+
         return TransientTimeSeriesResult(
             times=times,
             temperatures=temperatures,
@@ -1301,21 +1328,12 @@ class _DriverMixin:
         iterations = np.zeros(n_steps, dtype=int)
         converged = np.ones(n_steps, dtype=bool)
 
-        solver_name = str(linear_solver).lower()
-        if solver_name != "direct" and solver_name not in (
-            "cg",
-            "gmres",
-            "bicgstab",
-            "minres",
-        ):
-            raise ValueError(
-                "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab', "
-                "or 'minres'."
-            )
-        if solver_options is None:
-            solver_options = {}
-        elif not isinstance(solver_options, dict):
-            raise TypeError("solver_options must be a dictionary or None.")
+        # Same shared validation as advance() (which already ran it);
+        # kept here so this private path is safe to call directly.
+        solver_name, solver_options = _validate_linear_solver_choice(
+            linear_solver, solver_options
+        )
+        validate_permc_spec(permc_spec)
 
         method = self._resolve_nonlinear_method(nonlinear_solver, solver_name)
         density_volume = self._density_volume(initial_temperature)
@@ -1491,6 +1509,10 @@ class _DriverMixin:
             iterations[step] = step_iterations
             converged[step] = step_converged
             conduction_old, source_old = assemble_at(temperature, time)
+
+        _warn_unconverged_steps(
+            converged, "Nonlinear transient solve (advance)"
+        )
 
         return TransientTimeSeriesResult(
             times=times,
