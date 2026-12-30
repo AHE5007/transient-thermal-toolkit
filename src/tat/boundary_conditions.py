@@ -360,6 +360,11 @@ def assemble_boundary_inputs(
     boundary_temperatures = {}
     inward_heat_fluxes = {}
     periodic_axes = tuple(cv.periodic_axes)
+    # Every face may carry at most one condition, Insulated included.
+    # Recording insulated keys too makes duplicate detection independent
+    # of condition order (previously [Insulated, PrescribedTemperature]
+    # silently took the second condition, the reverse order raised).
+    seen_keys = set()
 
     for condition in conditions:
         if not hasattr(condition, "axis") or not hasattr(condition, "side"):
@@ -378,8 +383,9 @@ def assemble_boundary_inputs(
 
         key = (condition.axis, condition.side)
 
-        if key in boundary_conductances or key in inward_heat_fluxes:
+        if key in seen_keys:
             raise ValueError(f"A boundary condition is already set for {key}.")
+        seen_keys.add(key)
 
         if periodic_axes[condition.axis]:
             raise ValueError(
