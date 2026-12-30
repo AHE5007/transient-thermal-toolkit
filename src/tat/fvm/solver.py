@@ -146,6 +146,10 @@ def solve_transient_conduction(
     ``permc_spec`` selects the SuperLU ordering of the direct solver;
     ``None`` uses the mesh-dependent default (``MMD_AT_PLUS_A`` for a 3-D
     mesh, SciPy's default otherwise).
+
+    Like the multi-step driver, a ``theta < 0.5`` step beyond the
+    explicit stability limit raises ``ValueError`` (assembly above has
+    already validated ``theta``, so the comparison is safe here).
     """
 
     matrix, rhs = assemble_transient_conduction_system(
@@ -162,6 +166,13 @@ def solve_transient_conduction(
         volumetric_heat_generation=volumetric_heat_generation,
         theta=theta,
     )
+
+    if theta < 0.5:
+        _check_theta_stability(
+            cv, density, specific_heat, dt, theta,
+            internal_conductances, boundary_conductances,
+            boundary_temperatures, periodic_conductances,
+        )
 
     if solver_options is None:
         solver_options = {}
