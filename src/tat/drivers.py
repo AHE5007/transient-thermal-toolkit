@@ -52,7 +52,7 @@ from tat.solvers import (
     solve_iterative,
     solve_sparse_direct,
 )
-from tat.solvers.linear import default_permc_spec
+from tat.solvers.linear import default_permc_spec, validate_permc_spec
 
 
 def evaluate_source(source, cv: ControlVolume, time: float) -> np.ndarray:
@@ -442,6 +442,7 @@ class _DriverMixin:
         solver_name, options = _validate_linear_solver_choice(
             linear_solver, solver_options
         )
+        validate_permc_spec(permc_spec)
 
         if self._needs_nonlinear():
             method = self._resolve_nonlinear_method(
@@ -495,6 +496,7 @@ class _DriverMixin:
         """
         nonlinear_solver = options.pop("nonlinear_solver", "auto")
         _validate_nonlinear_solver(nonlinear_solver)
+        validate_permc_spec(options.get("permc_spec"))
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_density()
 
@@ -934,6 +936,15 @@ class _DriverMixin:
             raise ValueError("theta must lie in [0, 1].")
 
         theta = float(theta)
+        # Shared solver-choice validation for every advance() path
+        # (linear, nonlinear and Rannacher segments): an unknown solver
+        # name, solver_options passed to the direct solver, or an
+        # unknown permc_spec must raise here rather than be silently
+        # ignored or surface as a raw SciPy error mid-run.
+        linear_solver, solver_options = _validate_linear_solver_choice(
+            linear_solver, solver_options
+        )
+        validate_permc_spec(permc_spec)
         initial_temperature = self._initial_temperature(initial_temperature)
         self._check_constant_density()
         _validate_picard_options(picard_tolerance, picard_max_iterations)
@@ -1317,21 +1328,12 @@ class _DriverMixin:
         iterations = np.zeros(n_steps, dtype=int)
         converged = np.ones(n_steps, dtype=bool)
 
-        solver_name = str(linear_solver).lower()
-        if solver_name != "direct" and solver_name not in (
-            "cg",
-            "gmres",
-            "bicgstab",
-            "minres",
-        ):
-            raise ValueError(
-                "linear_solver must be 'direct', 'cg', 'gmres', 'bicgstab', "
-                "or 'minres'."
-            )
-        if solver_options is None:
-            solver_options = {}
-        elif not isinstance(solver_options, dict):
-            raise TypeError("solver_options must be a dictionary or None.")
+        # Same shared validation as advance() (which already ran it);
+        # kept here so this private path is safe to call directly.
+        solver_name, solver_options = _validate_linear_solver_choice(
+            linear_solver, solver_options
+        )
+        validate_permc_spec(permc_spec)
 
         method = self._resolve_nonlinear_method(nonlinear_solver, solver_name)
         density_volume = self._density_volume(initial_temperature)

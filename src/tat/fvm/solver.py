@@ -22,7 +22,7 @@ from tat.solvers import (
     solve_iterative,
     solve_sparse_direct,
 )
-from tat.solvers.linear import default_permc_spec
+from tat.solvers.linear import default_permc_spec, validate_permc_spec
 
 _ITERATIVE_METHODS = frozenset({"cg", "gmres", "bicgstab", "minres"})
 
@@ -307,6 +307,8 @@ def solve_transient_conduction_steps(
             internal_conductances, boundary_conductances,
             boundary_temperatures, periodic_conductances,
         )
+
+    validate_permc_spec(permc_spec)
 
     if solver_name == "direct" and permc_spec is None:
         permc_spec = default_permc_spec(cv.shape)

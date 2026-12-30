@@ -27,6 +27,23 @@ PERMC_SPECS = (
 )
 
 
+def validate_permc_spec(permc_spec):
+    """Validate a SuperLU column-ordering choice, returning it unchanged.
+
+    ``None`` (the caller's mesh-dependent default) and the names in
+    :data:`PERMC_SPECS` are accepted; anything else raises ``ValueError``
+    with the toolkit's message, instead of surfacing as a raw SciPy
+    error from ``splu`` or being silently ignored on driver paths that
+    factorise directly rather than going through
+    :func:`solve_sparse_direct`.
+    """
+    if permc_spec is not None and (
+        not isinstance(permc_spec, str) or permc_spec not in PERMC_SPECS
+    ):
+        raise ValueError(f"permc_spec must be one of {PERMC_SPECS} or None.")
+    return permc_spec
+
+
 def default_permc_spec(shape):
     """Column ordering for a 3-D fill-in reduction, or ``None`` for 2-D.
 
@@ -98,8 +115,7 @@ def solve_sparse_direct(
     if not np.all(np.isfinite(matrix.data)):
         raise ValueError("matrix must contain only finite values.")
 
-    if permc_spec is not None and permc_spec not in PERMC_SPECS:
-        raise ValueError(f"permc_spec must be one of {PERMC_SPECS} or None.")
+    validate_permc_spec(permc_spec)
 
     if not np.all(np.isfinite(rhs)):
         raise ValueError("rhs must contain only finite values.")
